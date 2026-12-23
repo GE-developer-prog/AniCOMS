@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import AnimeCard from '../components/AnimeCard.jsx';
 import { FilterPanel, SearchBar } from '../components/SearchAndFilters.jsx';
 import { EmptyState, ErrorState, SectionHeading, SkeletonGrid } from '../components/States.jsx';
@@ -16,6 +16,7 @@ import { classNames } from '../utils/format.js';
 const DEFAULT_FILTERS = { genre: '', format: '', year: '', season: '', sort: 'popularity' };
 
 export default function Explore() {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get('q') || '');
   const [filters, setFilters] = useState({

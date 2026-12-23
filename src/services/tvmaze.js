@@ -6,21 +6,40 @@ const API = 'https://api.tvmaze.com';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const cache = new Map();
 
-async function getJson(path) {
+let queue = Promise.resolve();
+let lastRequestAt = 0;
+
+function getJson(path) {
   const hit = cache.get(path);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
-  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('offline');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  try {
-    const response = await fetch(`${API}${path}`, { signal: controller.signal });
-    if (!response.ok) throw new Error(`TVmaze responded ${response.status}`);
-    const data = await response.json();
-    cache.set(path, { at: Date.now(), data });
-    return data;
-  } finally {
-    clearTimeout(timer);
-  }
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return Promise.resolve(hit.data);
+  const run = async () => {
+    const wait = Math.max(0, 350 - (Date.now() - lastRequestAt));
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    lastRequestAt = Date.now();
+    if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('offline');
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const response = await fetch(`${API}${path}`, { signal: controller.signal });
+        if (response.status === 429 && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 2500));
+          lastRequestAt = Date.now();
+          continue;
+        }
+        if (!response.ok) throw new Error(`TVmaze responded ${response.status}`);
+        const data = await response.json();
+        cache.set(path, { at: Date.now(), data });
+        return data;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw new Error('TVmaze rate limit');
+  };
+  const result = queue.then(run, run);
+  queue = result.catch(() => {});
+  return result;
 }
 
 export function normaliseShow(show) {
@@ -57,30 +76,38 @@ export function isAiringNow(show) {
   return days >= -1 && days <= 45;
 }
 
-export async function searchWestern(query) {
+async function broadSearch(q) {
+  const results = await getJson(`/search/shows?q=${encodeURIComponent(q)}&embed[]=nextepisode`);
+  return results.map((r) => r.show).filter(isAnimation).map(normaliseShow);
+}
+
+export async function searchWestern(query, { exactOnly = false } = {}) {
   const q = query.trim();
   if (!q) return [];
-  // Any cartoon in TVmaze: broad search (top matches) + fuzzy single-search
-  // merged, Animation type only so live-action never mixes in.
-  const reversed = q.split(/\s+/).reverse().join(' ');
-  const words = q.split(/\s+/).filter((w) => w.length > 2);
-  const queries = [...new Set([q, reversed, ...words])];
-  const settled = await Promise.allSettled([
-    ...queries.map((query) => getJson(`/search/shows?q=${encodeURIComponent(query)}&embed[]=nextepisode`)),
-    ...queries.map((query) => getJson(`/singlesearch/shows?q=${encodeURIComponent(query)}&embed[]=nextepisode`)),
-  ]);
-  const broadResults = settled.slice(0, queries.length);
-  const singleResults = settled.slice(queries.length);
-  const shows = [];
-  const seen = new Set();
-  const add = (show) => {
-    if (isAnimation(show) && !seen.has(show.id)) {
-      seen.add(show.id);
-      shows.push(normaliseShow(show));
+  // One request first. Only if TVmaze finds nothing do we spend extra
+  // requests on reversed/word variants — firing all variants at once
+  // for every curated title caused 429 rate-limit failures.
+  let shows = [];
+  try { shows = await broadSearch(q); } catch { shows = []; }
+  if (!shows.length && !exactOnly) {
+    const reversed = q.split(/\s+/).reverse().join(' ');
+    const words = q.split(/\s+/).filter((w) => w.length > 2);
+    for (const variant of [...new Set([reversed, ...words])]) {
+      if (variant.toLowerCase() === q.toLowerCase()) continue;
+      try {
+        const found = await broadSearch(variant);
+        const seen = new Set(shows.map((s) => s.id));
+        found.forEach((show) => { if (!seen.has(show.id)) shows.push(show); });
+        if (shows.length) break;
+      } catch { /* keep trying variants */ }
     }
-  };
-  singleResults.forEach((r) => { if (r.status === 'fulfilled') add(r.value); });
-  broadResults.forEach((r) => { if (r.status === 'fulfilled') r.value.forEach((item) => add(item.show)); });
+    if (!shows.length) {
+      try {
+        const single = await getJson(`/singlesearch/shows?q=${encodeURIComponent(q)}&embed[]=nextepisode`);
+        if (isAnimation(single)) shows = [normaliseShow(single)];
+      } catch { /* no match */ }
+    }
+  }
   const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
   return shows.sort((a, b) => {
     const score = (show) => tokens.filter((t) => show.title.toLowerCase().includes(t)).length;
@@ -89,7 +116,7 @@ export async function searchWestern(query) {
 }
 
 async function searchMany(queries) {
-  const batches = await Promise.allSettled(queries.map((q) => searchWestern(q)));
+  const batches = await Promise.allSettled(queries.map((q) => searchWestern(q, { exactOnly: true })));
   const seen = new Set();
   const shows = [];
   batches.forEach((batch) => {

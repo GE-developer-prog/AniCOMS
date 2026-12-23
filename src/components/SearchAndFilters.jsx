@@ -7,7 +7,7 @@ export const SearchBar = forwardRef(function SearchBar(
   ref,
 ) {
   return (
-    <label className="glass group flex items-center gap-3 rounded-full px-5 py-1.5 transition focus-within:border-brand-blue/70 focus-within:shadow-glow-blue">
+    <label className="glass group flex items-center gap-3 rounded-full px-5 py-1.5 transition focus-within:border-transparent focus-within:shadow-none">
       <i className="fa-solid fa-magnifying-glass text-brand-blue" aria-hidden="true" />
       <span className="sr-only">{label}</span>
       <input
@@ -33,7 +33,7 @@ export const SearchBar = forwardRef(function SearchBar(
 });
 
 const selectClass =
-  'w-full appearance-none rounded-xl border border-white/10 bg-card px-3.5 py-2.5 pr-9 text-sm font-medium outline-none transition hover:border-white/25 focus:border-brand-blue/70';
+  'w-full appearance-none rounded-xl border border-white/10 bg-card px-3.5 py-2.5 pr-9 text-sm font-medium outline-none transition hover:border-white/25 focus:border-transparent';
 
 function FilterSelect({ label, value, onChange, children }) {
   return (

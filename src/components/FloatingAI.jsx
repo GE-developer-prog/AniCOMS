@@ -521,7 +521,7 @@ export default function FloatingAI() {
               value={input}
               onChange={(event) => setInput(event.target.value)}
               placeholder="Ask Ani anything…"
-              className="w-full rounded-full border border-white/10 bg-ink/70 px-4 py-3 text-sm outline-none transition placeholder:text-zinc-500 focus:border-brand-blue/70"
+              className="w-full rounded-full border border-white/10 bg-ink/70 px-4 py-3 text-sm outline-none transition placeholder:text-zinc-500 focus:border-transparent"
             />
             <button
               type="submit"

@@ -164,7 +164,7 @@ export default function MyList() {
               <select
                 value={sort}
                 onChange={(event) => setSort(event.target.value)}
-                className="appearance-none rounded-full border border-white/10 bg-card py-2.5 pl-4 pr-10 text-sm font-semibold outline-none transition hover:border-white/25 focus:border-brand-blue/70"
+                className="appearance-none rounded-full border border-white/10 bg-card py-2.5 pl-4 pr-10 text-sm font-semibold outline-none transition hover:border-white/25 focus:border-transparent"
               >
                 <option value="recent">Recently added</option>
                 <option value="title">Title A–Z</option>
