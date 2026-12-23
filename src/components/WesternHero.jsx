@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { classNames } from '../utils/format.js';
+import { isAiringNow } from '../services/tvmaze.js';
 
 const ROTATE_MS = 7000;
 
 /** Western hero slider — DC, Marvel and western hits get their own stage. */
 export default function WesternHero({ items }) {
-  const slides = (items || []).filter((show) => show.image).slice(0, 6);
+  const slides = [...(items || [])].filter((show) => show.image)
+    .sort((a, b) => Number(isAiringNow(b)) - Number(isAiringNow(a)) || (b.weight || 0) - (a.weight || 0))
+    .slice(0, 6);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const reducedMotion =
@@ -80,7 +83,7 @@ export default function WesternHero({ items }) {
                   </span>
                 )}
                 {show.year && <span>{show.year}</span>}
-                <span>{show.status}</span>
+                <span>{isAiringNow(show) ? 'Airing now' : show.status === 'In Development' || (show.nextEpisodeAirdate && (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 45) ? 'Coming soon' : 'Not airing'}</span>
                 {show.network && <span>{show.network}</span>}
               </p>
               {show.genres?.length > 0 && (

@@ -42,10 +42,20 @@ export function normaliseShow(show) {
     officialSite: show.officialSite || null,
     tvmazeUrl: show.url,
     nextEpisodeUrl: show._links?.nextepisode?.href || null,
+    nextEpisodeAirdate: show._embedded?.nextepisode?.airdate || null,
   };
 }
 
 const isAnimation = (show) => show && show.type === 'Animation';
+
+// Airing means an episode is actually coming within 45 days — a show
+// "Running; returning next year" (e.g. Family Guy) is NOT airing now.
+export function isAiringNow(show) {
+  if (!show || show.status !== 'Running' || !show.nextEpisodeUrl) return false;
+  if (!show.nextEpisodeAirdate) return true;
+  const days = (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000;
+  return days >= -1 && days <= 45;
+}
 
 export async function searchWestern(query) {
   const q = query.trim();
@@ -53,10 +63,11 @@ export async function searchWestern(query) {
   // Any cartoon in TVmaze: broad search (top matches) + fuzzy single-search
   // merged, Animation type only so live-action never mixes in.
   const reversed = q.split(/\s+/).reverse().join(' ');
-  const queries = [...new Set([q, reversed])];
+  const words = q.split(/\s+/).filter((w) => w.length > 2);
+  const queries = [...new Set([q, reversed, ...words])];
   const settled = await Promise.allSettled([
-    ...queries.map((query) => getJson(`/search/shows?q=${encodeURIComponent(query)}`)),
-    ...queries.map((query) => getJson(`/singlesearch/shows?q=${encodeURIComponent(query)}`)),
+    ...queries.map((query) => getJson(`/search/shows?q=${encodeURIComponent(query)}&embed[]=nextepisode`)),
+    ...queries.map((query) => getJson(`/singlesearch/shows?q=${encodeURIComponent(query)}&embed[]=nextepisode`)),
   ]);
   const broadResults = settled.slice(0, queries.length);
   const singleResults = settled.slice(queries.length);
@@ -70,7 +81,11 @@ export async function searchWestern(query) {
   };
   singleResults.forEach((r) => { if (r.status === 'fulfilled') add(r.value); });
   broadResults.forEach((r) => { if (r.status === 'fulfilled') r.value.forEach((item) => add(item.show)); });
-  return shows;
+  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return shows.sort((a, b) => {
+    const score = (show) => tokens.filter((t) => show.title.toLowerCase().includes(t)).length;
+    return score(b) - score(a) || (b.weight || 0) - (a.weight || 0);
+  });
 }
 
 async function searchMany(queries) {
@@ -96,7 +111,7 @@ export async function fetchWesternSections() {
     searchMany([
       'Arcane', 'Rick and Morty', 'Avatar The Last Airbender', 'Invincible',
       'Gravity Falls', 'BoJack Horseman', 'Blue Eye Samurai', 'Castlevania',
-      'The Legend of Vox Machina', 'Bob\'s Burgers', 'Danny Phantom', 'SpongeBob SquarePants', 'The Simpsons', 'Adventure Time', 'Steven Universe',
+      'The Legend of Vox Machina', 'Bob\'s Burgers', 'Danny Phantom', 'SpongeBob SquarePants', 'The Simpsons', 'Adventure Time', 'Steven Universe', 'Family Guy', 'American Dad', 'South Park', 'Ben 10', 'Generator Rex',
     ]),
   ]);
   const topRated = [...dc, ...marvel, ...hits]
@@ -106,15 +121,19 @@ export async function fetchWesternSections() {
     .slice(0, 14);
   const airing = [...dc, ...marvel, ...hits]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-    .filter((s) => s.status === 'Running' && s.nextEpisodeUrl)
+    .filter(isAiringNow)
     .slice(0, 14);
   const trending = [...dc, ...marvel, ...hits]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-    .sort((a, b) => (b.weight || 0) - (a.weight || 0))
+    .sort((a, b) =>
+      Number(isAiringNow(b)) - Number(isAiringNow(a)) || (b.weight || 0) - (a.weight || 0))
     .slice(0, 14);
   const today = new Date().toISOString().slice(0, 10);
   const isComingSoon = (show) =>
-    show.status === 'In Development' || (show.premiered && show.premiered > today);
+    show.status === 'In Development' ||
+    (show.premiered && show.premiered > today) ||
+    (show.status === 'Running' && show.nextEpisodeAirdate &&
+      (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 45);
   const comingSoon = [...dc, ...marvel, ...hits]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
     .filter(isComingSoon)
