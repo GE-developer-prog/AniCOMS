@@ -19,7 +19,7 @@ const ROWS = [
   ['movies', 'Popular Anime Movies', 'Big-screen anime essentials'],
   ['series', 'Popular Anime Series', 'Series everyone is talking about'],
   ['airingNow', 'Airing Now', 'New episodes dropping this season'],
-  ['comingSoon', 'Coming Soon', 'Announced anime on the way'],
+  ['comingSoon', 'Coming Soon Anime', 'Announced anime on the way — exactly as AniList lists them, not yet released'],
   ['recent', 'Recently Released', 'Fresh from the current seasons'],
   ['hiddenGems', 'Hidden Gems', 'Highly rated, criminally under-watched'],
   ['action', 'Action Anime', 'Fights, power-ups and adrenaline'],

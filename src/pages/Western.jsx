@@ -286,6 +286,7 @@ export default function Western() {
             ['marvel', 'Marvel', 'fa-solid fa-mask'],
             ['hits', 'Western Hits', 'fa-solid fa-fire'],
             ['airing', 'Airing Now', 'fa-solid fa-tower-broadcast'],
+            ['coming', 'Coming Soon', 'fa-solid fa-hourglass-half'],
             ['top', 'Top Rated', 'fa-solid fa-star'],
           ].map(([value, label, icon]) => (
             <button
@@ -389,6 +390,9 @@ export default function Western() {
           {(universe === 'all' || universe === 'airing') && <WesternRow eyebrow="Still airing" title="Airing Now" description="Western animated series with episodes still coming" items={sections.airing} />}
           {(universe === 'all' || universe === 'top') && <WesternRow eyebrow="Best of the west" title="Top-Rated Western Animation" description="Highest rated across DC, Marvel and modern classics" items={sections.topRated} ranked />}
           {(universe === 'all' || universe === 'hits') && <WesternRow eyebrow="Modern classics" title="Western Hits" description="Arcane, Invincible, Avatar and the shows everyone talks about" items={sections.hits} />}
+          {(universe === 'all' || universe === 'coming') && sections.comingSoon?.length > 0 && <WesternRow eyebrow="On the way" title="Coming Soon — Western Animation" description="Announced western animation exactly as TVmaze lists it: in development or premiering in the future" items={sections.comingSoon} />}
+          {(universe === 'dc' || universe === 'coming') && sections.dcComingSoon?.length > 0 && <WesternRow eyebrow="DC on the way" title="Coming Soon — DC Animation" description="Upcoming DC animation as listed on TVmaze" items={sections.dcComingSoon} />}
+          {(universe === 'marvel' || universe === 'coming') && sections.marvelComingSoon?.length > 0 && <WesternRow eyebrow="Marvel on the way" title="Coming Soon — Marvel Animation" description="Upcoming Marvel animation as listed on TVmaze" items={sections.marvelComingSoon} />}
         </>
       )}
 

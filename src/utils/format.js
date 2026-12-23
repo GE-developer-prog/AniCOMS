@@ -37,7 +37,8 @@ export function scoreLabel(score) {
   return (score / 10).toFixed(1);
 }
 
-export function statusLabel(status) {
+export function statusLabel(status, nextAiringEpisode) {
+  if (status === 'RELEASING' && !nextAiringEpisode) return 'Not airing';
   const map = {
     FINISHED: 'Finished',
     RELEASING: 'Airing',

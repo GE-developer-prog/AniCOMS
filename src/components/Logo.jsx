@@ -70,16 +70,16 @@ export default function Logo({ compact = false, className }) {
       aria-label="AniCOMS home"
     >
       <span className="relative grid place-items-center">
-        <LogoMark className="logo-float h-10 w-10 transition duration-500 group-hover:scale-110" />
+        <LogoMark className="logo-float h-8 w-8 shrink-0 transition min-[400px]:h-10 min-[400px]:w-10 duration-500 group-hover:scale-110" />
         <span className="absolute inset-0 -z-10 animate-pulse rounded-full bg-brand-purple/30 blur-xl transition group-hover:bg-brand-blue/45" />
       </span>
       {!compact && (
         <span className="leading-none">
-          <span className="font-logo text-lg font-extrabold tracking-[0.14em] text-white">
+          <span className="font-logo text-base font-extrabold tracking-[0.1em] text-white min-[400px]:text-lg min-[400px]:tracking-[0.14em]">
             <span className="text-brand-blue">A</span>NI
             <span className="text-brand-purple">C</span>OMS
           </span>
-          <span className="mt-1 block text-[9px] font-semibold tracking-[0.32em] text-muted">
+          <span className="mt-1 hidden text-[9px] font-semibold tracking-[0.32em] text-muted min-[400px]:block">
             DISCOVER YOUR ANIME
           </span>
         </span>

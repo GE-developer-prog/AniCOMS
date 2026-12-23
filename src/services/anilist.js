@@ -3,23 +3,89 @@
 //
 // AniList is a public API — no key or account is needed for these read
 // queries, which is why it fits a frontend-only app. Requests are cached
-// (memory + sessionStorage), de-duplicated while in flight, timed out, and
-// batched with GraphQL aliases so a page of many rows costs one request.
-// That keeps AniCOMS comfortably inside AniList's rate limits.
+// (memory + sessionStorage), de-duplicated while in flight, and sent through
+// one paced queue. AniList's docs currently warn that the API is degraded to
+// 30 requests/minute and also has a burst limiter, so AniCOMS must not fire
+// the home chunks, news artwork lookups and search requests all at once.
 
 const ENDPOINT = 'https://graphql.anilist.co';
 const CACHE_TTL_MS = 15 * 60 * 1000;
-const REQUEST_TIMEOUT_MS = 20000;
+const REQUEST_TIMEOUT_MS = 15000;
+const MIN_REQUEST_GAP_MS = 650;
+const MAX_RATE_LIMIT_WAIT_MS = 65 * 1000;
 
 const memoryCache = new Map();
 const inFlight = new Map();
+const requestQueue = [];
+let queueRunning = false;
+let lastRequestStartedAt = 0;
+let rateLimitCooldownUntil = 0;
 
 export class AniListError extends Error {
-  constructor(message, { status = null, offline = false } = {}) {
+  constructor(message, { status = null, offline = false, retryAfterMs = null } = {}) {
     super(message);
     this.name = 'AniListError';
     this.status = status;
     this.offline = offline;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function parseRetryAfterMs(response) {
+  const retryAfter = response.headers.get('Retry-After');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+    const retryAt = Date.parse(retryAfter);
+    if (Number.isFinite(retryAt)) return Math.max(0, retryAt - Date.now());
+  }
+  const reset = Number(response.headers.get('X-RateLimit-Reset'));
+  if (Number.isFinite(reset) && reset > 0) {
+    return Math.max(0, reset * 1000 - Date.now());
+  }
+  return 60 * 1000;
+}
+
+/**
+ * One AniList request at a time, with a small gap between starts. Lower
+ * priority home-page chunks wait behind a visitor's search/details request.
+ * A 429 cooldown blocks the whole queue, as AniList requires.
+ */
+function enqueueRequest(task, priority = 'normal') {
+  const rank = priority === 'high' ? 0 : priority === 'low' ? 2 : 1;
+  return new Promise((resolve, reject) => {
+    const item = { task, rank, resolve, reject };
+    const insertAt = requestQueue.findIndex((queued) => queued.rank > rank);
+    if (insertAt === -1) requestQueue.push(item);
+    else requestQueue.splice(insertAt, 0, item);
+    runRequestQueue();
+  });
+}
+
+async function runRequestQueue() {
+  if (queueRunning) return;
+  queueRunning = true;
+  try {
+    while (requestQueue.length) {
+      const waitMs = Math.max(
+        rateLimitCooldownUntil - Date.now(),
+        lastRequestStartedAt + MIN_REQUEST_GAP_MS - Date.now(),
+        0,
+      );
+      if (waitMs > 0) await sleep(waitMs);
+      const item = requestQueue.shift();
+      lastRequestStartedAt = Date.now();
+      try {
+        item.resolve(await item.task());
+      } catch (error) {
+        item.reject(error);
+      }
+    }
+  } finally {
+    queueRunning = false;
+    if (requestQueue.length) runRequestQueue();
   }
 }
 
@@ -87,7 +153,7 @@ function writeSessionCache(key, data) {
   }
 }
 
-export async function gql(query, variables = {}, { force = false } = {}) {
+export async function gql(query, variables = {}, { force = false, priority = 'normal' } = {}) {
   const key = cacheKey(query, variables);
 
   if (!force) {
@@ -105,69 +171,99 @@ export async function gql(query, variables = {}, { force = false } = {}) {
     throw new AniListError('You appear to be offline.', { offline: true });
   }
 
-  const request = (async () => {
-    let lastError = null;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+  const request = enqueueRequest(async () => {
+    let rateLimitRetried = false;
+    let transientRetried = false;
+
+    // Bounded retries only. In particular, never retry a 400/complexity
+    // error: sending the same rejected query again only spends more of the
+    // degraded 30-request/minute allowance.
+    for (;;) {
       try {
         return await attemptRequest();
       } catch (error) {
-        lastError = error;
-        if (error.status === 429 || attempt === 2) {
-          const stale = readStaleCache(key);
-          if (stale) return stale;
-          throw error;
+        const stale = readStaleCache(key);
+        if (stale) return stale;
+
+        if (
+          error.status === 429 &&
+          !rateLimitRetried &&
+          error.retryAfterMs <= MAX_RATE_LIMIT_WAIT_MS
+        ) {
+          rateLimitRetried = true;
+          // attemptRequest has already set the global cooldown. Holding this
+          // queue slot while waiting also stops every other AniList call in
+          // the app from ignoring AniList's Retry-After instruction.
+          await sleep(Math.max(0, rateLimitCooldownUntil - Date.now()));
+          continue;
         }
-        await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
+
+        const transient = !error.status || error.status >= 500;
+        if (transient && !transientRetried && !error.offline) {
+          transientRetried = true;
+          await sleep(1500);
+          continue;
+        }
+        throw error;
       }
     }
-    throw lastError;
 
     async function attemptRequest() {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-    try {
-      const response = await fetch(ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ query, variables }),
-        signal: controller.signal,
-      });
-
-      if (response.status === 429) {
-        throw new AniListError('AniList rate limit reached. Please wait a moment and retry.', {
-          status: 429,
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      try {
+        const response = await fetch(ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ query, variables }),
+          signal: controller.signal,
         });
-      }
-      if (!response.ok) {
-        throw new AniListError(`AniList request failed (${response.status}).`, {
-          status: response.status,
+
+        if (response.status === 429) {
+          const retryAfterMs = parseRetryAfterMs(response);
+          rateLimitCooldownUntil = Math.max(
+            rateLimitCooldownUntil,
+            Date.now() + retryAfterMs,
+          );
+          throw new AniListError('AniList rate limit reached. Waiting before retrying.', {
+            status: 429,
+            retryAfterMs,
+          });
+        }
+        if (!response.ok) {
+          throw new AniListError(`AniList request failed (${response.status}).`, {
+            status: response.status,
+          });
+        }
+
+        const json = await response.json();
+        if (json.errors?.length) {
+          throw new AniListError(json.errors[0]?.message || 'AniList returned an error.', {
+            status: 400,
+          });
+        }
+
+        memoryCache.set(key, { at: Date.now(), data: json.data });
+        writeSessionCache(key, json.data);
+        return json.data;
+      } catch (error) {
+        if (error instanceof AniListError) throw error;
+        if (error.name === 'AbortError') {
+          throw new AniListError('The request timed out. Check your connection and retry.');
+        }
+        throw new AniListError('Could not reach AniList. Check your connection and retry.', {
+          offline: typeof navigator !== 'undefined' && navigator.onLine === false,
         });
+      } finally {
+        clearTimeout(timer);
       }
-
-      const json = await response.json();
-      if (json.errors?.length) {
-        throw new AniListError(json.errors[0]?.message || 'AniList returned an error.');
-      }
-
-      memoryCache.set(key, { at: Date.now(), data: json.data });
-      writeSessionCache(key, json.data);
-      return json.data;
-    } catch (error) {
-      if (error instanceof AniListError) throw error;
-      if (error.name === 'AbortError') {
-        throw new AniListError('The request timed out. Check your connection and retry.');
-      }
-      throw new AniListError('Could not reach AniList. Check your connection and retry.', {
-        offline: typeof navigator !== 'undefined' && navigator.onLine === false,
-      });
-    } finally {
-      clearTimeout(timer);
     }
-    }
-  })();
-  request.finally(() => inFlight.delete(key)).catch(() => {});
+  }, priority);
 
   inFlight.set(key, request);
+  request.finally(() => {
+    if (inFlight.get(key) === request) inFlight.delete(key);
+  }).catch(() => {});
   return request;
 }
 
@@ -180,33 +276,48 @@ const page = (alias, args, perPage = 10, fields = MEDIA_CARD_FIELDS) => `
 const genreRow = (alias, genre) =>
   page(alias, `genre_in: ["${genre}"], sort: POPULARITY_DESC`, 8);
 
-/** One request powering every homepage row. */
+/** Homepage rows in 3 smaller requests, sent one at a time through the
+ * paced queue above. The core chunk goes first; movies/series and genre
+ * rows are low priority so a visitor's search can jump ahead of them. */
 export async function fetchHomeSections() {
   const year = new Date().getFullYear();
-  const query = `query {
-    ${page('trending', 'sort: TRENDING_DESC', 10, MEDIA_FIELDS)}
-    ${page('popular', 'sort: POPULARITY_DESC')}
-    ${page('topRated', 'sort: SCORE_DESC')}
-    ${page('movies', 'format: MOVIE, sort: POPULARITY_DESC')}
-    ${page('series', 'format_in: [TV, TV_SHORT, ONA], sort: POPULARITY_DESC')}
-    ${page('recent', `seasonYear_greater: ${year - 2}, sort: START_DATE_DESC`)}
-    ${page('hiddenGems', 'averageScore_greater: 78, popularity_lesser: 60000, sort: SCORE_DESC')}
-    ${page('airingNow', 'status: RELEASING, sort: TRENDING_DESC')}
-    ${page('comingSoon', 'status: NOT_YET_RELEASED, sort: POPULARITY_DESC')}
-    ${genreRow('action', 'Action')}
-    ${genreRow('adventure', 'Adventure')}
-    ${genreRow('romance', 'Romance')}
-    ${genreRow('comedy', 'Comedy')}
-    ${genreRow('fantasy', 'Fantasy')}
-    ${genreRow('sciFi', 'Sci-Fi')}
-    ${genreRow('psychological', 'Psychological')}
-    ${genreRow('mystery', 'Mystery')}
-  }`;
-  const data = await gql(query);
+  const chunks = [
+    `query {
+      ${page('trending', 'sort: TRENDING_DESC', 10, MEDIA_FIELDS)}
+      ${page('popular', 'sort: POPULARITY_DESC')}
+      ${page('topRated', 'sort: SCORE_DESC')}
+      ${page('airingNow', 'status: RELEASING, sort: TRENDING_DESC')}
+      ${page('comingSoon', 'status: NOT_YET_RELEASED, sort: POPULARITY_DESC')}
+    }`,
+    `query {
+      ${page('movies', 'format: MOVIE, sort: POPULARITY_DESC')}
+      ${page('series', 'format_in: [TV, TV_SHORT, ONA], sort: POPULARITY_DESC')}
+      ${page('recent', `seasonYear_greater: ${year - 2}, sort: START_DATE_DESC`)}
+      ${page('hiddenGems', 'averageScore_greater: 78, popularity_lesser: 60000, sort: SCORE_DESC')}
+    }`,
+    `query {
+      ${genreRow('action', 'Action')}
+      ${genreRow('adventure', 'Adventure')}
+      ${genreRow('romance', 'Romance')}
+      ${genreRow('comedy', 'Comedy')}
+      ${genreRow('fantasy', 'Fantasy')}
+      ${genreRow('sciFi', 'Sci-Fi')}
+      ${genreRow('psychological', 'Psychological')}
+      ${genreRow('mystery', 'Mystery')}
+    }`,
+  ];
+  const results = await Promise.allSettled(
+    chunks.map((q, index) => gql(q, {}, { priority: index === 0 ? 'normal' : 'low' })),
+  );
   const sections = {};
-  for (const [key, value] of Object.entries(data)) {
-    sections[key] = value?.media || [];
+  let firstError = null;
+  for (const result of results) {
+    if (result.status === 'fulfilled') {
+      for (const [key, value] of Object.entries(result.value)) sections[key] = value?.media || [];
+    } else if (!firstError) firstError = result.reason;
   }
+  if (!sections.trending?.length && firstError) throw firstError;
+  if (sections.airingNow) sections.airingNow = sections.airingNow.filter((m) => m.nextAiringEpisode);
   return sections;
 }
 

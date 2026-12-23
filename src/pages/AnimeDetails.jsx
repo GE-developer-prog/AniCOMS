@@ -261,7 +261,7 @@ export default function AnimeDetails() {
                 )}
                 {anime.episodes ? <span>{anime.episodes} episodes</span> : null}
                 {anime.duration ? <span>{anime.duration} min each</span> : null}
-                <span>{statusLabel(anime.status)}</span>
+                <span>{statusLabel(anime.status, anime.nextAiringEpisode)}</span>
               </div>
               {(anime.genres?.length > 0 || anime.tags?.length > 0) && (
                 <div className="mt-4 flex flex-wrap gap-2">
@@ -362,7 +362,7 @@ export default function AnimeDetails() {
           <MetaItem icon="fa-solid fa-calendar" label="Season" value={seasonLabel(anime.season, anime.seasonYear)} />
           <MetaItem icon="fa-solid fa-clapperboard" label="Format" value={formatLabel(anime.format)} />
           <MetaItem icon="fa-solid fa-list-ol" label="Episodes" value={anime.episodes || null} />
-          <MetaItem icon="fa-solid fa-signal" label="Status" value={statusLabel(anime.status)} />
+          <MetaItem icon="fa-solid fa-signal" label="Status" value={statusLabel(anime.status, anime.nextAiringEpisode)} />
           <MetaItem
             icon="fa-solid fa-building"
             label="Studio"

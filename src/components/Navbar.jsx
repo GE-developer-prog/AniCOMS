@@ -113,7 +113,7 @@ export default function Navbar() {
       )}
     >
       <nav
-        className="mx-auto flex h-[68px] w-full max-w-[1440px] items-center gap-3 px-4 sm:px-6 lg:px-10"
+        className="mx-auto flex h-[68px] w-full max-w-[1440px] items-center gap-2 px-3 min-[400px]:px-4 sm:gap-3 sm:px-6 lg:px-10"
         aria-label="Main navigation"
       >
         <Logo />
@@ -163,7 +163,7 @@ export default function Navbar() {
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-2.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           <span className="hidden md:block">
             <OnlineBadge compact />
           </span>
@@ -190,7 +190,7 @@ export default function Navbar() {
                   : 'Back to the cinematic dark AniCOMS look.',
               );
             }}
-            className="glass grid h-10 w-10 place-items-center overflow-hidden rounded-full transition hover:border-amber-300/70 hover:text-amber-300"
+            className="glass grid h-9 w-9 place-items-center overflow-hidden rounded-full sm:h-10 sm:w-10 transition hover:border-amber-300/70 hover:text-amber-300"
           >
             <i
               key={theme}
@@ -203,7 +203,7 @@ export default function Navbar() {
             aria-label="Search anime (Ctrl+K)"
             title="Search (Ctrl+K)"
             onClick={() => window.dispatchEvent(new Event('anicoms:open-search'))}
-            className="glass grid h-10 w-10 place-items-center rounded-full transition hover:border-brand-blue/60 hover:text-brand-blue"
+            className="glass grid h-9 w-9 place-items-center rounded-full transition hover:border-brand-blue/60 sm:h-10 sm:w-10 hover:text-brand-blue"
           >
             <i className="fa-solid fa-magnifying-glass text-sm" aria-hidden="true" />
           </button>
@@ -219,7 +219,7 @@ export default function Navbar() {
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
-            className="glass grid h-10 w-10 place-items-center rounded-full transition hover:border-brand-purple/60 lg:hidden"
+            className="glass grid h-9 w-9 place-items-center rounded-full transition hover:border-brand-purple/60 sm:h-10 sm:w-10 lg:hidden"
           >
             <i className={menuOpen ? 'fa-solid fa-xmark' : 'fa-solid fa-bars'} aria-hidden="true" />
           </button>

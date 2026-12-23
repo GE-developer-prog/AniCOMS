@@ -45,11 +45,28 @@ export function normaliseShow(show) {
   };
 }
 
-const isAnimation = (show) => show && show.type === 'Animation' && show.image;
+const isAnimation = (show) => show && show.type === 'Animation';
 
 export async function searchWestern(query) {
-  const results = await getJson(`/search/shows?q=${encodeURIComponent(query)}`);
-  return results.map((r) => r.show).filter(isAnimation).map(normaliseShow);
+  const q = query.trim();
+  if (!q) return [];
+  // Any cartoon in TVmaze: broad search (top matches) + fuzzy single-search
+  // merged, Animation type only so live-action never mixes in.
+  const [broad, single] = await Promise.allSettled([
+    getJson(`/search/shows?q=${encodeURIComponent(q)}`),
+    getJson(`/singlesearch/shows?q=${encodeURIComponent(q)}`),
+  ]);
+  const shows = [];
+  const seen = new Set();
+  const add = (show) => {
+    if (isAnimation(show) && !seen.has(show.id)) {
+      seen.add(show.id);
+      shows.push(normaliseShow(show));
+    }
+  };
+  if (single.status === 'fulfilled') add(single.value);
+  if (broad.status === 'fulfilled') broad.value.forEach((r) => add(r.show));
+  return shows;
 }
 
 async function searchMany(queries) {
@@ -75,7 +92,7 @@ export async function fetchWesternSections() {
     searchMany([
       'Arcane', 'Rick and Morty', 'Avatar The Last Airbender', 'Invincible',
       'Gravity Falls', 'BoJack Horseman', 'Blue Eye Samurai', 'Castlevania',
-      'The Legend of Vox Machina', 'Bob\'s Burgers',
+      'The Legend of Vox Machina', 'Bob\'s Burgers', 'Danny Phantom', 'SpongeBob SquarePants', 'The Simpsons', 'Adventure Time', 'Steven Universe',
     ]),
   ]);
   const topRated = [...dc, ...marvel, ...hits]
@@ -85,16 +102,25 @@ export async function fetchWesternSections() {
     .slice(0, 14);
   const airing = [...dc, ...marvel, ...hits]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-    .filter((s) => s.status === 'Running')
+    .filter((s) => s.status === 'Running' && s.nextEpisodeUrl)
     .slice(0, 14);
   const trending = [...dc, ...marvel, ...hits]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
     .sort((a, b) => (b.weight || 0) - (a.weight || 0))
     .slice(0, 14);
+  const today = new Date().toISOString().slice(0, 10);
+  const isComingSoon = (show) =>
+    show.status === 'In Development' || (show.premiered && show.premiered > today);
+  const comingSoon = [...dc, ...marvel, ...hits]
+    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
+    .filter(isComingSoon)
+    .slice(0, 14);
   const byRating = (list) =>
     [...list].filter((show) => show.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
   return {
-    dc, marvel, hits, topRated, airing, trending,
+    dc, marvel, hits, topRated, airing, trending, comingSoon,
+    dcComingSoon: dc.filter(isComingSoon).slice(0, 14),
+    marvelComingSoon: marvel.filter(isComingSoon).slice(0, 14),
     dcTopRated: byRating(dc),
     marvelTopRated: byRating(marvel),
   };
