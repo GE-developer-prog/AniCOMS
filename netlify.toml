@@ -1,0 +1,35 @@
+# AniCOMS — Netlify deployment config
+# Connect the Git repo: Netlify reads this file, runs the build, and
+# publishes the dist/ folder. No backend, no env vars needed.
+# NOTE: Netlify drag-and-drop (manual deploy) does NOT run this build —
+# for manual deploy, drop the built dist/ contents only, not the source.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# SPA fallback: every route serves index.html so direct links and refreshes
+# on /explore, /anime/16498, /my-list etc. never 404.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Long-cache hashed build assets and bundled artwork (fast repeat visits)
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/images/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/favicon.svg"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"

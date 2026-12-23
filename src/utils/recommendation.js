@@ -1,0 +1,182 @@
+// Recommendation quiz + weighted similarity scoring.
+// Pure JavaScript — no paid AI API. The percentage shown to visitors is an
+// algorithmic compatibility score, and the UI labels it exactly that way.
+
+export const QUIZ_QUESTIONS = [
+  {
+    id: 'genres',
+    title: 'Which genres pull you in?',
+    subtitle: 'Pick up to three favourites.',
+    type: 'multi',
+    max: 3,
+    options: [
+      { value: 'Action', label: 'Action', icon: 'fa-solid fa-bolt' },
+      { value: 'Adventure', label: 'Adventure', icon: 'fa-solid fa-compass' },
+      { value: 'Romance', label: 'Romance', icon: 'fa-solid fa-heart' },
+      { value: 'Comedy', label: 'Comedy', icon: 'fa-solid fa-face-laugh' },
+      { value: 'Fantasy', label: 'Fantasy', icon: 'fa-solid fa-dragon' },
+      { value: 'Sci-Fi', label: 'Sci-Fi', icon: 'fa-solid fa-rocket' },
+      { value: 'Psychological', label: 'Psychological', icon: 'fa-solid fa-brain' },
+      { value: 'Mystery', label: 'Mystery', icon: 'fa-solid fa-magnifying-glass' },
+      { value: 'Drama', label: 'Drama', icon: 'fa-solid fa-masks-theater' },
+      { value: 'Slice of Life', label: 'Slice of Life', icon: 'fa-solid fa-mug-hot' },
+      { value: 'Supernatural', label: 'Supernatural', icon: 'fa-solid fa-ghost' },
+      { value: 'Sports', label: 'Sports', icon: 'fa-solid fa-trophy' },
+    ],
+  },
+  {
+    id: 'themes',
+    title: 'What kind of story are you craving?',
+    subtitle: 'Pick up to three themes.',
+    type: 'multi',
+    max: 3,
+    options: [
+      { value: 'Shounen', label: 'Shounen energy', icon: 'fa-solid fa-fire' },
+      { value: 'Coming of Age', label: 'Coming of age', icon: 'fa-solid fa-seedling' },
+      { value: 'Time Travel', label: 'Time travel', icon: 'fa-solid fa-clock-rotate-left' },
+      { value: 'Space', label: 'Space & mecha', icon: 'fa-solid fa-satellite' },
+      { value: 'School', label: 'School life', icon: 'fa-solid fa-graduation-cap' },
+      { value: 'Magic', label: 'Magic systems', icon: 'fa-solid fa-wand-magic-sparkles' },
+      { value: 'Revenge', label: 'Revenge arcs', icon: 'fa-solid fa-khanda' },
+      { value: 'Found Family', label: 'Found family', icon: 'fa-solid fa-people-group' },
+      { value: 'Post-Apocalyptic', label: 'Post-apocalyptic', icon: 'fa-solid fa-radiation' },
+      { value: 'Crime', label: 'Crime & detectives', icon: 'fa-solid fa-user-secret' },
+    ],
+  },
+  {
+    id: 'length',
+    title: 'How long should it be?',
+    subtitle: 'Your ideal commitment level.',
+    type: 'single',
+    options: [
+      { value: 'movie', label: 'A movie night', icon: 'fa-solid fa-clapperboard', hint: 'One sitting' },
+      { value: 'short', label: 'Short & sweet', icon: 'fa-solid fa-hourglass-half', hint: '12 episodes or less' },
+      { value: 'season', label: 'A full season', icon: 'fa-solid fa-tv', hint: '13–26 episodes' },
+      { value: 'long', label: 'A long journey', icon: 'fa-solid fa-route', hint: '50+ episodes' },
+      { value: 'any', label: 'Surprise me', icon: 'fa-solid fa-shuffle', hint: 'Any length' },
+    ],
+  },
+  {
+    id: 'mood',
+    title: 'What mood are you in?',
+    subtitle: 'We will match the vibe.',
+    type: 'single',
+    options: [
+      { value: 'hype', label: 'Hype me up', icon: 'fa-solid fa-bolt' },
+      { value: 'feelgood', label: 'Feel-good & cosy', icon: 'fa-solid fa-sun' },
+      { value: 'emotional', label: 'Make me feel', icon: 'fa-solid fa-heart-crack' },
+      { value: 'mindbending', label: 'Bend my mind', icon: 'fa-solid fa-brain' },
+      { value: 'dark', label: 'Dark & intense', icon: 'fa-solid fa-moon' },
+      { value: 'laugh', label: 'Make me laugh', icon: 'fa-solid fa-face-laugh-beam' },
+    ],
+  },
+  {
+    id: 'priority',
+    title: 'What matters most to you?',
+    subtitle: 'The thing that makes an anime great.',
+    type: 'single',
+    options: [
+      { value: 'story', label: 'Story', icon: 'fa-solid fa-book-open' },
+      { value: 'action', label: 'Action', icon: 'fa-solid fa-burst' },
+      { value: 'characters', label: 'Characters', icon: 'fa-solid fa-users' },
+      { value: 'animation', label: 'Animation', icon: 'fa-solid fa-palette' },
+      { value: 'world', label: 'World-building', icon: 'fa-solid fa-earth-africa' },
+    ],
+  },
+];
+
+const MOOD_GENRES = {
+  hype: ['Action', 'Adventure', 'Sports'],
+  feelgood: ['Slice of Life', 'Comedy', 'Romance'],
+  emotional: ['Drama', 'Romance', 'Slice of Life'],
+  mindbending: ['Psychological', 'Mystery', 'Sci-Fi'],
+  dark: ['Psychological', 'Horror', 'Thriller', 'Drama'],
+  laugh: ['Comedy', 'Slice of Life'],
+};
+
+const PRIORITY_TAGS = {
+  story: ['Plot Twist', 'Tragedy', 'Coming of Age', 'Philosophy'],
+  action: ['Battle', 'Martial Arts', 'Super Power', 'War'],
+  characters: ['Ensemble Cast', 'Found Family', 'Anti-Hero', 'Coming of Age'],
+  animation: ['Surreal Comedy', 'Space', 'Magic', 'Cyberpunk'],
+  world: ['Post-Apocalyptic', 'Space', 'Magic', 'Alternate Universe', 'Dystopian'],
+};
+
+function lengthScore(anime, preference) {
+  if (!preference || preference === 'any') return { points: 6, reason: null };
+  const episodes = anime.episodes || 0;
+  if (preference === 'movie') {
+    return anime.format === 'MOVIE'
+      ? { points: 14, reason: 'A complete movie-night experience' }
+      : { points: 0, reason: null };
+  }
+  if (anime.format === 'MOVIE') return { points: 2, reason: null };
+  if (preference === 'short' && episodes > 0 && episodes <= 13)
+    return { points: 14, reason: `Short and bingeable at ${episodes} episodes` };
+  if (preference === 'season' && episodes >= 13 && episodes <= 30)
+    return { points: 14, reason: `A satisfying ${episodes}-episode season` };
+  if (preference === 'long' && episodes >= 40)
+    return { points: 14, reason: `A long journey with ${episodes} episodes` };
+  return { points: 3, reason: null };
+}
+
+/**
+ * Score every candidate against the quiz answers.
+ * Weights: genres 38, themes/tags 24, mood 14, length 14, priority 10,
+ * plus a small quality nudge from the AniList average score.
+ */
+export function scoreRecommendations(pool, answers) {
+  const genres = answers.genres || [];
+  const themes = answers.themes || [];
+  const moodGenres = MOOD_GENRES[answers.mood] || [];
+  const priorityTags = PRIORITY_TAGS[answers.priority] || [];
+
+  return pool
+    .map((anime) => {
+      const reasons = [];
+      let points = 0;
+      const maxPoints = 100;
+
+      const genreHits = (anime.genres || []).filter((g) => genres.includes(g));
+      if (genres.length) {
+        points += (genreHits.length / genres.length) * 38;
+        if (genreHits.length) reasons.push(`Matches your love of ${genreHits.join(' & ')}`);
+      }
+
+      const tagNames = (anime.tags || [])
+        .filter((tag) => !tag.isGeneralSpoiler)
+        .map((tag) => tag.name);
+      const themeHits = themes.filter((theme) =>
+        tagNames.some((name) => name.toLowerCase() === theme.toLowerCase()),
+      );
+      if (themes.length) {
+        points += (themeHits.length / themes.length) * 24;
+        if (themeHits.length) reasons.push(`Features ${themeHits.join(' & ').toLowerCase()} themes`);
+      }
+
+      const moodHits = (anime.genres || []).filter((g) => moodGenres.includes(g));
+      if (moodGenres.length && moodHits.length) {
+        points += Math.min(14, moodHits.length * 7);
+        reasons.push('Fits the mood you picked');
+      }
+
+      const length = lengthScore(anime, answers.length);
+      points += length.points;
+      if (length.reason) reasons.push(length.reason);
+
+      const priorityHits = priorityTags.filter((tag) =>
+        tagNames.some((name) => name.toLowerCase() === tag.toLowerCase()),
+      );
+      if (priorityHits.length) {
+        points += Math.min(10, priorityHits.length * 5);
+        reasons.push(`Strong on ${answers.priority === 'world' ? 'world-building' : answers.priority}`);
+      }
+
+      // Small quality nudge so great anime surface among equal matches.
+      if (anime.averageScore) points += Math.max(0, (anime.averageScore - 70) / 30) * 6;
+
+      const compatibility = Math.max(12, Math.min(99, Math.round((points / maxPoints) * 100)));
+      return { anime, compatibility, reasons: reasons.slice(0, 3) };
+    })
+    .sort((a, b) => b.compatibility - a.compatibility);
+}
