@@ -8,7 +8,7 @@
 // That keeps AniCOMS comfortably inside AniList's rate limits.
 
 const ENDPOINT = 'https://graphql.anilist.co';
-const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_TTL_MS = 15 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 20000;
 
 const memoryCache = new Map();
@@ -61,11 +61,17 @@ function readSessionCache(key) {
     const raw = sessionStorage.getItem(key);
     if (!raw) return null;
     const { at, data } = JSON.parse(raw);
-    if (Date.now() - at > CACHE_TTL_MS) {
-      sessionStorage.removeItem(key);
-      return null;
-    }
+    if (Date.now() - at > CACHE_TTL_MS) return null;
     return data;
+  } catch {
+    return null;
+  }
+}
+
+function readStaleCache(key) {
+  try {
+    const raw = sessionStorage.getItem(key) || localStorage.getItem(key);
+    return raw ? JSON.parse(raw).data : null;
   } catch {
     return null;
   }
@@ -73,7 +79,9 @@ function readSessionCache(key) {
 
 function writeSessionCache(key, data) {
   try {
-    sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), data }));
+    const payload = JSON.stringify({ at: Date.now(), data });
+    sessionStorage.setItem(key, payload);
+    try { localStorage.setItem(key, payload); } catch { /* ignore */ }
   } catch {
     // Storage full/blocked — memory cache still applies.
   }
@@ -104,7 +112,11 @@ export async function gql(query, variables = {}, { force = false } = {}) {
         return await attemptRequest();
       } catch (error) {
         lastError = error;
-        if (error.status === 429 || attempt === 2) throw error;
+        if (error.status === 429 || attempt === 2) {
+          const stale = readStaleCache(key);
+          if (stale) return stale;
+          throw error;
+        }
         await new Promise((resolve) => setTimeout(resolve, 1200 * (attempt + 1)));
       }
     }
@@ -159,20 +171,20 @@ export async function gql(query, variables = {}, { force = false } = {}) {
   return request;
 }
 
-const page = (alias, args, perPage = 14, fields = MEDIA_CARD_FIELDS) => `
+const page = (alias, args, perPage = 10, fields = MEDIA_CARD_FIELDS) => `
   ${alias}: Page(page: 1, perPage: ${perPage}) {
     media(type: ANIME, isAdult: false, ${args}) { ${fields} }
   }
 `;
 
 const genreRow = (alias, genre) =>
-  page(alias, `genre_in: ["${genre}"], sort: POPULARITY_DESC`);
+  page(alias, `genre_in: ["${genre}"], sort: POPULARITY_DESC`, 8);
 
 /** One request powering every homepage row. */
 export async function fetchHomeSections() {
   const year = new Date().getFullYear();
   const query = `query {
-    ${page('trending', 'sort: TRENDING_DESC', 14, MEDIA_FIELDS)}
+    ${page('trending', 'sort: TRENDING_DESC', 10, MEDIA_FIELDS)}
     ${page('popular', 'sort: POPULARITY_DESC')}
     ${page('topRated', 'sort: SCORE_DESC')}
     ${page('movies', 'format: MOVIE, sort: POPULARITY_DESC')}

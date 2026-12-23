@@ -551,6 +551,20 @@ export default function AnimeDetails() {
           items={recommendations}
         />
       )}
+
+      {sharingCard && (
+        <NewsShareCard
+          item={{
+            title: animeTitle(anime),
+            categories: [anime.format === 'MOVIE' ? 'Anime Movie' : 'Anime'],
+            source: 'AniList',
+            rating: score,
+            link: window.location.href,
+          }}
+          image={anime.bannerImage || anime.coverImage?.extraLarge}
+          onClose={() => setSharingCard(false)}
+        />
+      )}
     </main>
   );
 }
