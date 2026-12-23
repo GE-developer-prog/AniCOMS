@@ -52,10 +52,14 @@ export async function searchWestern(query) {
   if (!q) return [];
   // Any cartoon in TVmaze: broad search (top matches) + fuzzy single-search
   // merged, Animation type only so live-action never mixes in.
-  const [broad, single] = await Promise.allSettled([
-    getJson(`/search/shows?q=${encodeURIComponent(q)}`),
-    getJson(`/singlesearch/shows?q=${encodeURIComponent(q)}`),
+  const reversed = q.split(/\s+/).reverse().join(' ');
+  const queries = [...new Set([q, reversed])];
+  const settled = await Promise.allSettled([
+    ...queries.map((query) => getJson(`/search/shows?q=${encodeURIComponent(query)}`)),
+    ...queries.map((query) => getJson(`/singlesearch/shows?q=${encodeURIComponent(query)}`)),
   ]);
+  const broadResults = settled.slice(0, queries.length);
+  const singleResults = settled.slice(queries.length);
   const shows = [];
   const seen = new Set();
   const add = (show) => {
@@ -64,8 +68,8 @@ export async function searchWestern(query) {
       shows.push(normaliseShow(show));
     }
   };
-  if (single.status === 'fulfilled') add(single.value);
-  if (broad.status === 'fulfilled') broad.value.forEach((r) => add(r.show));
+  singleResults.forEach((r) => { if (r.status === 'fulfilled') add(r.value); });
+  broadResults.forEach((r) => { if (r.status === 'fulfilled') r.value.forEach((item) => add(item.show)); });
   return shows;
 }
 
