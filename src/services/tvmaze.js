@@ -138,7 +138,7 @@ export async function fetchWesternSections() {
     searchMany([
       'Arcane', 'Rick and Morty', 'Avatar The Last Airbender', 'Invincible',
       'Gravity Falls', 'BoJack Horseman', 'Blue Eye Samurai', 'Castlevania',
-      'The Legend of Vox Machina', 'Bob\'s Burgers', 'Danny Phantom', 'SpongeBob SquarePants', 'The Simpsons', 'Adventure Time', 'Steven Universe', 'Family Guy', 'American Dad', 'South Park', 'Ben 10', 'Generator Rex',
+      'The Legend of Vox Machina', 'Bob\'s Burgers', 'Danny Phantom', 'SpongeBob SquarePants', 'The Simpsons', 'Adventure Time', 'Steven Universe', 'Family Guy', 'American Dad', 'South Park', 'Ben 10', 'Generator Rex', 'Inside Job', 'The Lion Guard',
     ]),
   ]);
   const topRated = [...dc, ...marvel, ...hits]
@@ -217,3 +217,4 @@ export async function fetchWesternShow(id) {
   if (!show || show.type !== 'Animation') return null;
   return normaliseShow(show);
 }
+
