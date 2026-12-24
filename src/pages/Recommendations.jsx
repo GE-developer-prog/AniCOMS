@@ -109,7 +109,10 @@ export default function Recommendations() {
           show,
           score:
             (show.genres || []).filter((g) => wanted.includes(g.toLowerCase())).length * 10 +
-            (show.rating || 0),
+            (show.rating || 0) +
+            (finalAnswers.experience === 'newbie' ? (show.weight || 0) / 10 : 0) +
+            ((finalAnswers.experience === 'veteran' || finalAnswers.experience === 'otaku') &&
+            (show.rating || 0) >= 8 && (show.weight || 0) < 70 ? 8 : 0),
         }))
         .sort((a, b) => b.score - a.score)
         .slice(0, 10)

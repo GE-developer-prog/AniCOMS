@@ -4,6 +4,38 @@
 
 export const QUIZ_QUESTIONS = [
   {
+    id: 'experience',
+    title: 'How far are you in anime?',
+    subtitle: 'So we recommend the right level — not too basic, not too deep.',
+    type: 'single',
+    options: [
+      { value: 'newbie', label: 'Just starting', icon: 'fa-solid fa-seedling', hint: 'Newbie — show me the essentials' },
+      { value: 'mid', label: 'I have watched some', icon: 'fa-solid fa-fire', hint: 'Mid — I know the big names' },
+      { value: 'veteran', label: 'I have gone far', icon: 'fa-solid fa-crown', hint: 'Veteran — surprise me with hidden gems' },
+      { value: 'otaku', label: 'Otaku', icon: 'fa-solid fa-dragon', hint: 'Otaku — deep cuts only, I have seen everything' },
+    ],
+  },
+  {
+    id: 'watched',
+    title: 'Which of these have you watched?',
+    subtitle: 'Pick any — we will not recommend what you already watched. Pick none? Choose "None of these".',
+    type: 'multi',
+    max: 8,
+    options: [
+      { value: 'Naruto', label: 'Naruto', icon: 'fa-solid fa-wind' },
+      { value: 'One Piece', label: 'One Piece', icon: 'fa-solid fa-ship' },
+      { value: 'Attack on Titan', label: 'Attack on Titan', icon: 'fa-solid fa-shield-halved' },
+      { value: 'Demon Slayer', label: 'Demon Slayer', icon: 'fa-solid fa-khanda' },
+      { value: 'Jujutsu Kaisen', label: 'Jujutsu Kaisen', icon: 'fa-solid fa-hand' },
+      { value: 'Death Note', label: 'Death Note', icon: 'fa-solid fa-book' },
+      { value: 'Dragon Ball', label: 'Dragon Ball', icon: 'fa-solid fa-dragon' },
+      { value: 'Fullmetal Alchemist', label: 'Fullmetal Alchemist', icon: 'fa-solid fa-flask' },
+      { value: 'Spy x Family', label: 'Spy x Family', icon: 'fa-solid fa-user-secret' },
+      { value: 'Chainsaw Man', label: 'Chainsaw Man', icon: 'fa-solid fa-gear' },
+      { value: 'None', label: 'None of these', icon: 'fa-solid fa-ban' },
+    ],
+  },
+  {
     id: 'genres',
     title: 'Which genres pull you in?',
     subtitle: 'Pick up to three favourites.',
@@ -131,7 +163,10 @@ export function scoreRecommendations(pool, answers) {
   const moodGenres = MOOD_GENRES[answers.mood] || [];
   const priorityTags = PRIORITY_TAGS[answers.priority] || [];
 
+  const watched = (answers.watched || []).filter((w) => w !== 'None').map((w) => w.toLowerCase());
+  const titleOf = (anime) => [anime.title?.english, anime.title?.romaji].filter(Boolean).join(' ').toLowerCase();
   return pool
+    .filter((anime) => !watched.some((w) => titleOf(anime).includes(w)))
     .map((anime) => {
       const reasons = [];
       let points = 0;
@@ -170,6 +205,19 @@ export function scoreRecommendations(pool, answers) {
       if (priorityHits.length) {
         points += Math.min(10, priorityHits.length * 5);
         reasons.push(`Strong on ${answers.priority === 'world' ? 'world-building' : answers.priority}`);
+      }
+
+      // Experience level: newbies get popular essentials, veterans get
+      // high-rated titles they may have missed, mid gets balanced picks.
+      if (answers.experience === 'newbie' && (anime.popularity || 0) > 100000) {
+        points += 8; reasons.push('A perfect starter essential');
+      }
+      if (answers.experience === 'veteran' && anime.averageScore >= 78 && (anime.popularity || 0) < 120000) {
+        points += 8; reasons.push('A hidden gem for a veteran');
+      }
+      if (answers.experience === 'mid' && anime.averageScore >= 75) points += 4;
+      if (answers.experience === 'otaku' && anime.averageScore >= 80 && (anime.popularity || 0) < 80000) {
+        points += 10; reasons.push('A deep cut for a true otaku');
       }
 
       // Small quality nudge so great anime surface among equal matches.

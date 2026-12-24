@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LogoMark } from './Logo.jsx';
 import { PosterArt } from './AnimeCard.jsx';
 import { useAlert, useOnline, useTheme, useToast, useWatchlist } from '../context/AppProviders.jsx';
-import { fetchByGenres, searchAnime, ANIME_GENRES } from '../services/anilist.js';
+import { fetchByGenres, fetchAnimeDetails, searchAnime, ANIME_GENRES } from '../services/anilist.js';
+import { searchWestern } from '../services/tvmaze.js';
 import { fallbackAnime } from '../data/fallbackAnime.js';
 import { animeTitle, classNames, scoreLabel } from '../utils/format.js';
 
@@ -28,7 +29,7 @@ const PAGE_HELP = [
   [/^\/$/, 'You are on Home — the cinematic hero rotates trending anime, and every row below (Trending, Top-Rated, Hidden Gems, genre rows…) scrolls sideways. Tap any poster for full details.'],
   [/^\/explore/, 'You are on Explore — search by title, then filter by genre, format, year and season. Sorting and Load More all query AniList live.'],
   [/^\/movies/, 'You are on Anime Movies — only anime films live here: popular, highest-rated, recent, classics and recommendations.'],
-  [/^\/recommendations/, 'You are on Recommendations — answer 5 quick questions and AniCOMS scores real anime against your taste with a compatibility percentage and reasons.'],
+  [/^\/recommendations/, 'You are on Recommendations — answer 7 quick questions and AniCOMS scores real anime against your taste with a compatibility percentage and reasons.'],
   [/^\/trailers/, 'You are on Trailers — official YouTube trailers for trending, popular and upcoming anime. Tap a card to play it here.'],
   [/^\/my-list/, 'You are on My List — everything you bookmarked, saved only in this browser. It survives refreshes, no account needed.'],
   [/^\/platforms/, 'You are on Platforms — the directory of legal places to watch anime, with streaming and offline-viewing info for each.'],
@@ -150,7 +151,7 @@ export default function FloatingAI() {
       // About the app
       if (has('what is anicoms', 'about this', 'what does this app', 'what can you do', 'features', 'help')) {
         return reply(
-          'AniCOMS is a premium anime discovery app — no account, no sign-up, no backend. Here is what you can do:\n\n• Home: trending, popular, top-rated, hidden gems and genre rows\n• Explore: search + filter the full AniList catalogue\n• Anime Movies: films only, from classics to new releases\n• Recommendations: a 5-question quiz that scores anime against your taste\n• Trailers: official YouTube trailers, playable in-app\n• My List: your watchlist, saved in this browser\n• Platforms: legal places to watch, with offline-viewing info\n\nAsk me to recommend something, or tap a shortcut below.',
+          'AniCOMS is a premium anime discovery app — no account, no sign-up, no backend. Here is what you can do:\n\n• Home: trending, popular, top-rated, hidden gems and genre rows\n• Explore: search + filter the full AniList catalogue\n• Anime Movies: films only, from classics to new releases\n• Recommendations: a 7-question quiz that scores anime against your taste\n• Trailers: official YouTube trailers, playable in-app\n• My List: your watchlist, saved in this browser\n• Platforms: legal places to watch, with offline-viewing info\n\nAsk me to recommend something, or tap a shortcut below.',
           {
             actions: [
               { label: 'Take the quiz', to: '/recommendations' },
@@ -231,10 +232,29 @@ export default function FloatingAI() {
         const genre = ANIME_GENRES.find((g) => lower.includes(g.toLowerCase()));
         if (!genre) {
           return reply(
-            'Two ways: take the 5-question quiz for a scored, personalised list — or tell me a genre like “recommend romance anime” and I will pull top titles instantly.',
+            'Two ways: take the 7-question quiz for a scored, personalised list — or tell me a genre like “recommend romance anime” and I will pull top titles instantly.',
             { actions: [{ label: 'Start the quiz', to: '/recommendations' }] },
           );
         }
+      }
+
+      // "I need an anime like Naruto" — AniList recommendations for that title
+      const likeMatch = text.match(/(?:like|similar to)\s+(.+?)(?:\s+anime)?$/i);
+      if (likeMatch && has('anime', 'recommend', 'need', 'want', 'like', 'similar')) {
+        const title = likeMatch[1].replace(/[?.!]+$/, '').trim();
+        const found = isOnline ? await searchAnime(title, 3).catch(() => []) : [];
+        if (found.length) {
+          const details = await fetchAnimeDetails(found[0].id).catch(() => null);
+          const similar = (details?.recommendations?.nodes || [])
+            .map((n) => n.mediaRecommendation).filter(Boolean).slice(0, 4);
+          if (similar.length) {
+            return reply(`If you loved ${animeTitle(found[0])}, try these — AniList fans recommend them:`, {
+              animeList: similar,
+              actions: [{ label: `Open ${animeTitle(found[0])}`, to: `/anime/${found[0].id}` }],
+            });
+          }
+        }
+        return reply(`I could not find recommendations for “${title}” right now. Try the exact title, e.g. “anime like Naruto”.`);
       }
 
       // Genre recommendation (live)
@@ -259,12 +279,19 @@ export default function FloatingAI() {
       const searchMatch = text.match(/^(?:search|find|look up|show me)\s+(?:for\s+)?(.+)$/i);
       if (searchMatch) {
         const query = searchMatch[1].replace(/\s+anime$/i, '').trim();
-        const live = isOnline ? await searchAnime(query, 6).catch(() => []) : [];
+        const [live, western] = isOnline
+          ? await Promise.all([searchAnime(query, 6).catch(() => []), searchWestern(query).catch(() => [])])
+          : [[], []];
         const results = live.length
           ? live
           : fallbackAnime.filter((anime) =>
               animeTitle(anime).toLowerCase().includes(query.toLowerCase()),
             );
+        if (!results.length && western.length) {
+          return reply(`Found western animation for “${query}”: ${western.slice(0, 4).map((s) => s.title).join(', ')}.`, {
+            actions: western.slice(0, 3).map((s) => ({ label: s.title, to: `/western/${s.tvmazeId}` })),
+          });
+        }
         if (!results.length) {
           return reply(`I found nothing for “${query}”. Check the spelling, or browse Explore with filters instead.`, {
             actions: [{ label: 'Open Explore', to: '/explore' }],
