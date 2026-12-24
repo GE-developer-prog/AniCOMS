@@ -29,7 +29,7 @@ export default function InstallApp({ className = '' }) {
     };
     const onInstalled = () => {
       setPromptEvent(null);
-      toast.success('AniCOMS installed', 'Find it on your home screen — it works offline too.');
+      toast.success('AniCOMS downloaded', 'Find it on your home screen — it works offline too.');
     };
     window.addEventListener('beforeinstallprompt', onPrompt);
     window.addEventListener('appinstalled', onInstalled);
@@ -84,7 +84,7 @@ export default function InstallApp({ className = '' }) {
                     ? 'On iPhone it takes 10 seconds — then AniCOMS opens like a real app, full screen, with the AC icon.'
                     : android
                       ? 'On Android it takes 10 seconds — then AniCOMS sits on your home screen like a real app, with the AC icon.'
-                      : 'Install AniCOMS as a desktop shortcut — it opens in its own window, full screen, with the AC icon.'}
+                      : 'Download AniCOMS as a desktop app — it opens in its own window, full screen, with the AC icon.'}
                 </p>
               </div>
               <button
@@ -107,13 +107,13 @@ export default function InstallApp({ className = '' }) {
                   ]
                 : android
                   ? [
-                      ['fa-brands fa-chrome', 'Open AniCOMS in Chrome', 'The shortcut install works best from Chrome on Android.'],
+                      ['fa-brands fa-chrome', 'Open AniCOMS in Chrome', 'Downloading works best from Chrome on Android.'],
                       ['fa-solid fa-ellipsis-vertical', 'Tap the ⋮ menu', 'Top-right corner of Chrome.'],
                       ['fa-solid fa-square-plus', 'Tap “Add to Home screen” / “Install app”', 'Whichever your Chrome shows — both create the AniCOMS shortcut.'],
                       ['fa-solid fa-check', 'Tap “Install” / “Add”', 'The AC icon lands on your home screen — tap it any time to open AniCOMS like an app.'],
                     ]
                   : [
-                      ['fa-solid fa-download', 'Click the install icon', 'In Chrome/Edge, look for the install icon at the right end of the address bar.'],
+                      ['fa-solid fa-download', 'Click the download icon', 'In Chrome/Edge, look for the download/install icon at the right end of the address bar.'],
                       ['fa-solid fa-ellipsis-vertical', 'Or open the browser menu', 'Choose “Install AniCOMS” or “Save and share → Install page as app”.'],
                       ['fa-solid fa-check', 'Click “Install”', 'AniCOMS gets a desktop/taskbar shortcut and opens in its own window.'],
                     ]
