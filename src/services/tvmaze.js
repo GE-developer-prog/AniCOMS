@@ -82,8 +82,27 @@ async function broadSearch(q) {
   return results.map((r) => r.show).filter(isAnimation).map(normaliseShow);
 }
 
+const SEARCH_ALIASES = {
+  tmnt: 'Teenage Mutant Ninja Turtles',
+  'ninja turtles': 'Teenage Mutant Ninja Turtles',
+  atla: 'Avatar The Last Airbender',
+  lok: 'The Legend of Korra',
+  ppg: 'The Powerpuff Girls',
+  knd: 'Codename Kids Next Door',
+  fosters: "Foster's Home for Imaginary Friends",
+  'fairly oddparents': 'The Fairly OddParents',
+  'ed edd eddy': 'Ed Edd n Eddy',
+  'scooby doo': 'Scooby-Doo',
+  'tom and jerry': 'Tom and Jerry',
+  'looney tunes': 'Looney Tunes',
+  'young justice': 'Young Justice',
+  'justice league unlimited': 'Justice League Unlimited',
+};
+
 export async function searchWestern(query, { exactOnly = false } = {}) {
-  const q = query.trim();
+  const raw = query.trim();
+  const alias = SEARCH_ALIASES[raw.toLowerCase().replace(/\s+\d{4}$/, '')];
+  const q = alias ? `${alias}${raw.match(/\s+(\d{4})$/) ? ` ${raw.match(/\s+(\d{4})$/)[1]}` : ''}` : raw;
   if (!q) return [];
   const tokens = q.toLowerCase().split(/\s+/).filter((t) => t.length > 2);
   const score = (show) => tokens.filter((t) => show.title.toLowerCase().includes(t)).length;
@@ -108,7 +127,11 @@ export async function searchWestern(query, { exactOnly = false } = {}) {
       try { merge(await broadSearch(longest)); } catch { /* keep first results */ }
     }
   }
-  return shows.sort((a, b) => score(b) - score(a) || (b.weight || 0) - (a.weight || 0));
+  const year = q.match(/\b(19|20)\d{2}\b/)?.[0];
+  return shows.sort((a, b) =>
+    score(b) - score(a) ||
+    Number(year && b.year === year) - Number(year && a.year === year) ||
+    (b.weight || 0) - (a.weight || 0));
 }
 
 async function searchMany(queries) {
