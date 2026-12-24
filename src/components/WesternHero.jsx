@@ -83,7 +83,7 @@ export default function WesternHero({ items }) {
                   </span>
                 )}
                 {show.year && <span>{show.year}</span>}
-                <span>{isAiringNow(show) ? 'Airing now' : show.status === 'In Development' || (show.nextEpisodeAirdate && (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 45) ? 'Coming soon' : 'Not airing'}</span>
+                <span>{isAiringNow(show) ? 'Airing now' : show.status === 'In Development' || (show.nextEpisodeAirdate && (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 21) ? 'Coming soon' : 'Not airing'}</span>
                 {show.network && <span>{show.network}</span>}
               </p>
               {show.genres?.length > 0 && (

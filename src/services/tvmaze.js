@@ -70,10 +70,11 @@ const isAnimation = (show) => show && show.type === 'Animation';
 // Airing means an episode is actually coming within 45 days — a show
 // "Running; returning next year" (e.g. Family Guy) is NOT airing now.
 export function isAiringNow(show) {
-  if (!show || show.status !== 'Running' || !show.nextEpisodeUrl) return false;
-  if (!show.nextEpisodeAirdate) return true;
+  // Actually airing = Running AND a dated next episode within 21 days.
+  // No date, or a date further out, is NOT airing — no guessing.
+  if (!show || show.status !== 'Running' || !show.nextEpisodeAirdate) return false;
   const days = (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000;
-  return days >= -1 && days <= 45;
+  return days >= -1 && days <= 21;
 }
 
 async function broadSearch(q) {
@@ -84,35 +85,30 @@ async function broadSearch(q) {
 export async function searchWestern(query, { exactOnly = false } = {}) {
   const q = query.trim();
   if (!q) return [];
-  // One request first. Only if TVmaze finds nothing do we spend extra
-  // requests on reversed/word variants — firing all variants at once
-  // for every curated title caused 429 rate-limit failures.
+  const tokens = q.toLowerCase().split(/\s+/).filter((t) => t.length > 2);
+  const score = (show) => tokens.filter((t) => show.title.toLowerCase().includes(t)).length;
+  // One request first. Extra variants only when the first result does not
+  // actually match the typed title (misspellings like "Harvey breeks",
+  // word order like "rex generator", grammar like "my adventure of
+  // Superman") — capped at 3 requests so we never trip TVmaze 429 again.
   let shows = [];
   try { shows = await broadSearch(q); } catch { shows = []; }
-  if (!shows.length && !exactOnly) {
-    const reversed = q.split(/\s+/).reverse().join(' ');
-    const words = q.split(/\s+/).filter((w) => w.length > 2);
-    for (const variant of [...new Set([reversed, ...words])]) {
-      if (variant.toLowerCase() === q.toLowerCase()) continue;
-      try {
-        const found = await broadSearch(variant);
-        const seen = new Set(shows.map((s) => s.id));
-        found.forEach((show) => { if (!seen.has(show.id)) shows.push(show); });
-        if (shows.length) break;
-      } catch { /* keep trying variants */ }
-    }
-    if (!shows.length) {
-      try {
-        const single = await getJson(`/singlesearch/shows?q=${encodeURIComponent(q)}&embed[]=nextepisode`);
-        if (isAnimation(single)) shows = [normaliseShow(single)];
-      } catch { /* no match */ }
+  const best = shows.reduce((max, show) => Math.max(max, score(show)), 0);
+  if (!exactOnly && best < tokens.length) {
+    const merge = (found) => {
+      const seen = new Set(shows.map((s) => s.id));
+      found.forEach((show) => { if (!seen.has(show.id)) shows.push(show); });
+    };
+    try {
+      const single = await getJson(`/singlesearch/shows?q=${encodeURIComponent(q)}&embed[]=nextepisode`);
+      if (isAnimation(single)) merge([normaliseShow(single)]);
+    } catch { /* fuzzy single-search found nothing */ }
+    const longest = [...tokens].sort((a, b) => b.length - a.length)[0];
+    if (longest && longest !== q.toLowerCase()) {
+      try { merge(await broadSearch(longest)); } catch { /* keep first results */ }
     }
   }
-  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
-  return shows.sort((a, b) => {
-    const score = (show) => tokens.filter((t) => show.title.toLowerCase().includes(t)).length;
-    return score(b) - score(a) || (b.weight || 0) - (a.weight || 0);
-  });
+  return shows.sort((a, b) => score(b) - score(a) || (b.weight || 0) - (a.weight || 0));
 }
 
 async function searchMany(queries) {
@@ -133,8 +129,8 @@ async function searchMany(queries) {
 
 export async function fetchWesternSections() {
   const [dc, marvel, hits] = await Promise.all([
-    searchMany(['Batman', 'Superman', 'Justice League', 'Harley Quinn', 'Young Justice', 'Teen Titans']),
-    searchMany(['X-Men', 'Spider-Man', 'Avengers', 'What If', 'Moon Girl', 'Iron Man']),
+    searchMany(['Batman', 'Superman', 'Justice League', 'Harley Quinn', 'Young Justice', 'Teen Titans', 'Creature Commandos', 'Batman Caped Crusader', 'My Adventures with Superman', 'Kite Man', 'Green Lantern', 'Aquaman King of Atlantis']),
+    searchMany(['X-Men', 'Spider-Man', 'Avengers', 'What If', 'Moon Girl', 'Iron Man', 'Your Friendly Neighborhood Spider-Man', 'Eyes of Wakanda', 'Marvel Zombies', 'Hulk', 'Guardians of the Galaxy', 'Big Hero 6']),
     searchMany([
       'Arcane', 'Rick and Morty', 'Avatar The Last Airbender', 'Invincible',
       'Gravity Falls', 'BoJack Horseman', 'Blue Eye Samurai', 'Castlevania',
@@ -217,4 +213,3 @@ export async function fetchWesternShow(id) {
   if (!show || show.type !== 'Animation') return null;
   return normaliseShow(show);
 }
-
