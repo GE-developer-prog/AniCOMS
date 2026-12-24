@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import AnimeRow from '../components/AnimeRow.jsx';
 import EpisodeCountdown from '../components/EpisodeCountdown.jsx';
-import NewsShareCard from '../components/NewsShareCard.jsx';
+import { shareUrl } from '../utils/share.js';
 import { PosterArt } from '../components/AnimeCard.jsx';
 import { DetailSkeleton, EmptyState } from '../components/States.jsx';
 import { useTrailer } from '../components/TrailerModal.jsx';
@@ -87,8 +87,7 @@ export default function AnimeDetails() {
   const { id } = useParams();
   const [anime, setAnime] = useState(null);
   const [status, setStatus] = useState('loading');
-  const [sharingCard, setSharingCard] = useState(false);
-  const { isSaved, toggle, markViewed } = useWatchlist();
+    const { isSaved, toggle, markViewed } = useWatchlist();
   const { openTrailer } = useTrailer();
   const { isOnline } = useOnline();
   const toast = useToast();
@@ -321,11 +320,11 @@ export default function AnimeDetails() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSharingCard(true)}
+                  onClick={() => share()}
                   className="glass inline-flex items-center gap-2.5 rounded-full px-5 py-3.5 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple"
                 >
                   <i className="fa-solid fa-image" aria-hidden="true" />
-                  Share card
+                  Share
                 </button>
               </div>
             </div>
@@ -549,20 +548,6 @@ export default function AnimeDetails() {
           title="Similar Recommendations"
           description="Fans of this title also loved these"
           items={recommendations}
-        />
-      )}
-
-      {sharingCard && (
-        <NewsShareCard
-          item={{
-            title: animeTitle(anime),
-            categories: [anime.format === 'MOVIE' ? 'Anime Movie' : 'Anime'],
-            source: 'AniList',
-            rating: score,
-            link: window.location.href,
-          }}
-          image={anime.bannerImage || anime.coverImage?.extraLarge}
-          onClose={() => setSharingCard(false)}
         />
       )}
     </main>

@@ -5,7 +5,7 @@ import PageHero from '../components/PageHero.jsx';
 import { animeTitle } from '../utils/format.js';
 import { EmptyState, SectionHeading, SkeletonRow } from '../components/States.jsx';
 import { fetchHomeSections } from '../services/anilist.js';
-import { fetchWesternSections } from '../services/tvmaze.js';
+import { fetchWesternSections, westernShowPath } from '../services/tvmaze.js';
 import { fallbackAnime } from '../data/fallbackAnime.js';
 import { useReveal } from '../hooks/useReveal.js';
 
@@ -95,7 +95,7 @@ export default function TopRated() {
                   title: show.title,
                   meta: show.rating ? `★ ${show.rating.toFixed(1)} / 10 · ${(show.genres || []).join(' · ')}` : (show.genres || []).join(' · '),
                   description: show.summary,
-                  href: `/western/${show.tvmazeId}`,
+                  href: westernShowPath(show),
                   cta: 'Explore title',
                 })),
               ]}

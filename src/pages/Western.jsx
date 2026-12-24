@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import WesternCard from '../components/WesternCard.jsx';
 import WesternHero from '../components/WesternHero.jsx';
-import NewsShareCard from '../components/NewsShareCard.jsx';
+import { shareUrl } from '../utils/share.js';
 import { SearchBar } from '../components/SearchAndFilters.jsx';
 import { EmptyState, ErrorState, SectionHeading, SkeletonRow } from '../components/States.jsx';
 import { fetchNextEpisode, fetchWesternCast, fetchWesternSections, searchWestern } from '../services/tvmaze.js';
@@ -26,8 +26,7 @@ function WesternRow({ eyebrow, title, description, items, ranked, onOpen }) {
 export function WesternDetail({ show, onClose }) {
   const [next, setNext] = useState(null);
   const [cast, setCast] = useState([]);
-  const [sharing, setSharing] = useState(false);
-  const { toggle, isSaved } = useWatchlist();
+    const { toggle, isSaved } = useWatchlist();
   const saved = isSaved(show.id);
 
   useEffect(() => {
@@ -153,11 +152,11 @@ export function WesternDetail({ show, onClose }) {
           </button>
           <button
             type="button"
-            onClick={() => setSharing(true)}
+            onClick={() => shareUrl({ title: show.title, url: window.location.href }).catch(() => {})}
             className="glass inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple active:scale-95"
           >
             <i className="fa-solid fa-share-nodes" aria-hidden="true" />
-            Share card
+            Share
           </button>
           <a
             href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`${show.title} official trailer`)}`}
@@ -190,19 +189,6 @@ export function WesternDetail({ show, onClose }) {
           </a>
         </div>
       </div>
-      {sharing && (
-        <NewsShareCard
-          item={{
-            title: show.title,
-            categories: ['Western Animation'],
-            source: show.network || 'TVmaze',
-            rating: show.rating ? show.rating.toFixed(1) : null,
-            link: show.tvmazeUrl,
-          }}
-          image={show.image}
-          onClose={() => setSharing(false)}
-        />
-      )}
     </div>
   );
 }
@@ -391,6 +377,7 @@ export default function Western() {
           {(universe === 'all' || universe === 'top') && <WesternRow eyebrow="Best of the west" title="Top-Rated Western Animation" description="Highest rated across DC, Marvel and modern classics" items={sections.topRated} ranked />}
           {(universe === 'all' || universe === 'hits') && <WesternRow eyebrow="Modern classics" title="Western Hits" description="Arcane, Invincible, Avatar and the shows everyone talks about" items={sections.hits} />}
           {(universe === 'all' || universe === 'coming') && sections.comingSoon?.length > 0 && <WesternRow eyebrow="On the way" title="Coming Soon — Western Animation" description="Announced western animation exactly as TVmaze lists it: in development or premiering in the future" items={sections.comingSoon} />}
+          {(universe === 'all' || universe === 'coming') && sections.moviesComingSoon?.length > 0 && <WesternRow eyebrow="Movies on the way" title="Coming Soon — Animated Movies" description="Upcoming animated movies from the iTunes catalogue, TVmaze's partner for films" items={sections.moviesComingSoon} />}
           {(universe === 'dc' || universe === 'coming') && sections.dcComingSoon?.length > 0 && <WesternRow eyebrow="DC on the way" title="Coming Soon — DC Animation" description="Upcoming DC animation as listed on TVmaze" items={sections.dcComingSoon} />}
           {(universe === 'marvel' || universe === 'coming') && sections.marvelComingSoon?.length > 0 && <WesternRow eyebrow="Marvel on the way" title="Coming Soon — Marvel Animation" description="Upcoming Marvel animation as listed on TVmaze" items={sections.marvelComingSoon} />}
         </>

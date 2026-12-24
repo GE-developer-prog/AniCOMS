@@ -45,3 +45,84 @@ export async function searchTmdbTitle(title) {
     return null; // Enrichment must never break the page.
   }
 }
+
+/** Animated movies + series from TMDB (genre 16 = Animation only,
+ * so Batman cartoon films appear, live-action Batman never does). */
+export async function searchTmdbAnimation(query) {
+  if (!tmdbEnabled || !query) return [];
+  try {
+    const response = await fetch(
+      `${API_BASE}/search/multi?query=${encodeURIComponent(query)}&include_adult=false`,
+      { headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json' } },
+    );
+    if (!response.ok) return [];
+    const data = await response.json();
+    return (data.results || [])
+      .filter((item) => (item.media_type === 'movie' || item.media_type === 'tv')
+        && (item.genre_ids || []).includes(16))
+      .map((item) => ({
+        id: `tmdb-${item.media_type}-${item.id}`,
+        tvmazeId: null,
+        title: item.title || item.name,
+        type: 'Animation',
+        genres: ['Animation'],
+        status: item.media_type === 'movie' ? 'Movie' : 'Series',
+        premiered: item.release_date || item.first_air_date || null,
+        year: (item.release_date || item.first_air_date || '').slice(0, 4) || null,
+        rating: item.vote_average || null,
+        weight: Math.round(item.popularity || 0),
+        network: 'TMDB',
+        image: tmdbImageUrl(item.poster_path, 'w500'),
+        summary: item.overview || '',
+        officialSite: `https://www.themoviedb.org/${item.media_type}/${item.id}`,
+        source: 'tmdb',
+        nextEpisodeUrl: null,
+        nextEpisodeAirdate: null,
+      }));
+  } catch { return []; }
+}
+
+/** Full details + cast for one TMDB animated title, for the AniCOMS
+ * movie page. Animation genre checked again here so a hand-typed URL
+ * can never pull a live-action title into AniCOMS. */
+export async function fetchTmdbDetails(mediaType, id) {
+  if (!tmdbEnabled || !id) return null;
+  try {
+    const response = await fetch(
+      `${API_BASE}/${mediaType}/${id}?append_to_response=credits,videos`,
+      { headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json' } },
+    );
+    if (!response.ok) return null;
+    const item = await response.json();
+    if (!(item.genres || []).some((genre) => genre.id === 16)) return null;
+    const trailer = (item.videos?.results || []).find(
+      (video) => video.site === 'YouTube' && video.type === 'Trailer' && video.official,
+    ) || (item.videos?.results || []).find((video) => video.site === 'YouTube');
+    return {
+      id: `tmdb-${mediaType}-${item.id}`,
+      tvmazeId: null,
+      title: item.title || item.name,
+      type: 'Animation',
+      genres: (item.genres || []).map((genre) => genre.name),
+      status: mediaType === 'movie' ? 'Movie' : 'Series',
+      premiered: item.release_date || item.first_air_date || null,
+      year: (item.release_date || item.first_air_date || '').slice(0, 4) || null,
+      rating: item.vote_average || null,
+      weight: Math.round(item.popularity || 0),
+      network: 'TMDB',
+      image: tmdbImageUrl(item.poster_path, 'w500'),
+      backdrop: tmdbImageUrl(item.backdrop_path, 'w1280'),
+      summary: item.overview || '',
+      runtime: item.runtime || item.episode_run_time?.[0] || null,
+      officialSite: `https://www.themoviedb.org/${mediaType}/${item.id}`,
+      source: 'tmdb',
+      trailerKey: trailer?.key || null,
+      cast: (item.credits?.cast || []).slice(0, 12).map((person) => ({
+        id: person.id,
+        name: person.name,
+        character: person.character || '',
+        image: tmdbImageUrl(person.profile_path, 'w185'),
+      })),
+    };
+  } catch { return null; }
+}

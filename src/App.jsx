@@ -2,7 +2,6 @@ import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import Lenis from 'lenis';
 import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Navbar from './components/Navbar.jsx';
 import BottomNav from './components/BottomNav.jsx';
 import Footer from './components/Footer.jsx';
@@ -11,8 +10,6 @@ import CommandPalette from './components/CommandPalette.jsx';
 import LoadingScreen from './components/LoadingScreen.jsx';
 import { TrailerProvider } from './components/TrailerModal.jsx';
 import { useOnline } from './context/AppProviders.jsx';
-
-gsap.registerPlugin(ScrollTrigger);
 
 // Route-level code splitting keeps the first load fast.
 const Home = lazy(() => import('./pages/Home.jsx'));
@@ -28,6 +25,7 @@ const Western = lazy(() => import('./pages/Western.jsx'));
 const Cast = lazy(() => import('./pages/Cast.jsx'));
 const TopRated = lazy(() => import('./pages/TopRated.jsx'));
 const WesternDetails = lazy(() => import('./pages/WesternDetails.jsx'));
+const WesternMovieDetails = lazy(() => import('./pages/WesternMovieDetails.jsx'));
 const NotFound = lazy(() => import('./pages/NotFound.jsx'));
 
 function PageFallback() {
@@ -44,27 +42,6 @@ function PageFallback() {
         ))}
       </div>
     </main>
-  );
-}
-
-function ScrollProgress() {
-  const [progress, setProgress] = useState(0);
-  useEffect(() => {
-    const onScroll = () => {
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      setProgress(max > 0 ? Math.min(1, window.scrollY / max) : 0);
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-  return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 z-[140] h-[3px]" aria-hidden="true">
-      <div
-        className="bg-brand-gradient btn-shine h-full shadow-glow-blue transition-[width] duration-150 ease-out"
-        style={{ width: `${progress * 100}%` }}
-      />
-    </div>
   );
 }
 
@@ -94,11 +71,10 @@ export default function App() {
     setShowIntro(false);
   }, []);
 
-  // Lenis smooth scrolling, synced with GSAP ScrollTrigger.
+  // Lenis smooth scrolling only — no scroll-triggered animation.
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const lenis = new Lenis({ duration: 1.15, smoothWheel: true });
-    lenis.on('scroll', ScrollTrigger.update);
     const tick = (time) => lenis.raf(time * 1000);
     gsap.ticker.add(tick);
     gsap.ticker.lagSmoothing(0);
@@ -122,7 +98,6 @@ export default function App() {
   return (
     <TrailerProvider>
       {showIntro && <LoadingScreen onDone={finishIntro} />}
-      <ScrollProgress />
       <Navbar />
       <OfflineBanner />
       <div id="page-root">
@@ -138,6 +113,7 @@ export default function App() {
             <Route path="/platforms" element={<Platforms />} />
             <Route path="/news" element={<News />} />
             <Route path="/western" element={<Western />} />
+            <Route path="/western/movie/:movieId" element={<WesternMovieDetails />} />
             <Route path="/western/:id" element={<WesternDetails />} />
             <Route path="/cast" element={<Cast />} />
             <Route path="/top-rated" element={<TopRated />} />

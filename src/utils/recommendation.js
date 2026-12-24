@@ -1,230 +1,454 @@
-// Recommendation quiz + weighted similarity scoring.
-// Pure JavaScript — no paid AI API. The percentage shown to visitors is an
-// algorithmic compatibility score, and the UI labels it exactly that way.
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import gsap from 'gsap';
+import { PosterArt } from '../components/AnimeCard.jsx';
+import { EmptyState, ErrorState, SectionHeading } from '../components/States.jsx';
+import { fetchRecommendationPool } from '../services/anilist.js';
+import { fetchWesternSections } from '../services/tvmaze.js';
+import WesternCard from '../components/WesternCard.jsx';
+import { fallbackAnime } from '../data/fallbackAnime.js';
+import { QUIZ_QUESTIONS, scoreRecommendations } from '../utils/recommendation.js';
+import { useOnline, useToast, useWatchlist } from '../context/AppProviders.jsx';
+import { animeTitle, classNames, scoreLabel } from '../utils/format.js';
 
-export const QUIZ_QUESTIONS = [
-  {
-    id: 'experience',
-    title: 'How far are you in anime?',
-    subtitle: 'So we recommend the right level — not too basic, not too deep.',
-    type: 'single',
-    options: [
-      { value: 'newbie', label: 'Just starting', icon: 'fa-solid fa-seedling', hint: 'Newbie — show me the essentials' },
-      { value: 'mid', label: 'I have watched some', icon: 'fa-solid fa-fire', hint: 'Mid — I know the big names' },
-      { value: 'veteran', label: 'I have gone far', icon: 'fa-solid fa-crown', hint: 'Veteran — surprise me with hidden gems' },
-      { value: 'otaku', label: 'Otaku', icon: 'fa-solid fa-dragon', hint: 'Otaku — deep cuts only, I have seen everything' },
-    ],
-  },
-  {
-    id: 'watched',
-    title: 'Which of these have you watched?',
-    subtitle: 'Pick any — we will not recommend what you already watched. Pick none? Choose "None of these".',
-    type: 'multi',
-    max: 8,
-    options: [
-      { value: 'Naruto', label: 'Naruto', icon: 'fa-solid fa-wind' },
-      { value: 'One Piece', label: 'One Piece', icon: 'fa-solid fa-ship' },
-      { value: 'Attack on Titan', label: 'Attack on Titan', icon: 'fa-solid fa-shield-halved' },
-      { value: 'Demon Slayer', label: 'Demon Slayer', icon: 'fa-solid fa-khanda' },
-      { value: 'Jujutsu Kaisen', label: 'Jujutsu Kaisen', icon: 'fa-solid fa-hand' },
-      { value: 'Death Note', label: 'Death Note', icon: 'fa-solid fa-book' },
-      { value: 'Dragon Ball', label: 'Dragon Ball', icon: 'fa-solid fa-dragon' },
-      { value: 'Fullmetal Alchemist', label: 'Fullmetal Alchemist', icon: 'fa-solid fa-flask' },
-      { value: 'Spy x Family', label: 'Spy x Family', icon: 'fa-solid fa-user-secret' },
-      { value: 'Chainsaw Man', label: 'Chainsaw Man', icon: 'fa-solid fa-gear' },
-      { value: 'None', label: 'None of these', icon: 'fa-solid fa-ban' },
-    ],
-  },
-  {
-    id: 'genres',
-    title: 'Which genres pull you in?',
-    subtitle: 'Pick up to three favourites.',
-    type: 'multi',
-    max: 3,
-    options: [
-      { value: 'Action', label: 'Action', icon: 'fa-solid fa-bolt' },
-      { value: 'Adventure', label: 'Adventure', icon: 'fa-solid fa-compass' },
-      { value: 'Romance', label: 'Romance', icon: 'fa-solid fa-heart' },
-      { value: 'Comedy', label: 'Comedy', icon: 'fa-solid fa-face-laugh' },
-      { value: 'Fantasy', label: 'Fantasy', icon: 'fa-solid fa-dragon' },
-      { value: 'Sci-Fi', label: 'Sci-Fi', icon: 'fa-solid fa-rocket' },
-      { value: 'Psychological', label: 'Psychological', icon: 'fa-solid fa-brain' },
-      { value: 'Mystery', label: 'Mystery', icon: 'fa-solid fa-magnifying-glass' },
-      { value: 'Drama', label: 'Drama', icon: 'fa-solid fa-masks-theater' },
-      { value: 'Slice of Life', label: 'Slice of Life', icon: 'fa-solid fa-mug-hot' },
-      { value: 'Supernatural', label: 'Supernatural', icon: 'fa-solid fa-ghost' },
-      { value: 'Sports', label: 'Sports', icon: 'fa-solid fa-trophy' },
-    ],
-  },
-  {
-    id: 'themes',
-    title: 'What kind of story are you craving?',
-    subtitle: 'Pick up to three themes.',
-    type: 'multi',
-    max: 3,
-    options: [
-      { value: 'Shounen', label: 'Shounen energy', icon: 'fa-solid fa-fire' },
-      { value: 'Coming of Age', label: 'Coming of age', icon: 'fa-solid fa-seedling' },
-      { value: 'Time Travel', label: 'Time travel', icon: 'fa-solid fa-clock-rotate-left' },
-      { value: 'Space', label: 'Space & mecha', icon: 'fa-solid fa-satellite' },
-      { value: 'School', label: 'School life', icon: 'fa-solid fa-graduation-cap' },
-      { value: 'Magic', label: 'Magic systems', icon: 'fa-solid fa-wand-magic-sparkles' },
-      { value: 'Revenge', label: 'Revenge arcs', icon: 'fa-solid fa-khanda' },
-      { value: 'Found Family', label: 'Found family', icon: 'fa-solid fa-people-group' },
-      { value: 'Post-Apocalyptic', label: 'Post-apocalyptic', icon: 'fa-solid fa-radiation' },
-      { value: 'Crime', label: 'Crime & detectives', icon: 'fa-solid fa-user-secret' },
-    ],
-  },
-  {
-    id: 'length',
-    title: 'How long should it be?',
-    subtitle: 'Your ideal commitment level.',
-    type: 'single',
-    options: [
-      { value: 'movie', label: 'A movie night', icon: 'fa-solid fa-clapperboard', hint: 'One sitting' },
-      { value: 'short', label: 'Short & sweet', icon: 'fa-solid fa-hourglass-half', hint: '12 episodes or less' },
-      { value: 'season', label: 'A full season', icon: 'fa-solid fa-tv', hint: '13–26 episodes' },
-      { value: 'long', label: 'A long journey', icon: 'fa-solid fa-route', hint: '50+ episodes' },
-      { value: 'any', label: 'Surprise me', icon: 'fa-solid fa-shuffle', hint: 'Any length' },
-    ],
-  },
-  {
-    id: 'mood',
-    title: 'What mood are you in?',
-    subtitle: 'We will match the vibe.',
-    type: 'single',
-    options: [
-      { value: 'hype', label: 'Hype me up', icon: 'fa-solid fa-bolt' },
-      { value: 'feelgood', label: 'Feel-good & cosy', icon: 'fa-solid fa-sun' },
-      { value: 'emotional', label: 'Make me feel', icon: 'fa-solid fa-heart-crack' },
-      { value: 'mindbending', label: 'Bend my mind', icon: 'fa-solid fa-brain' },
-      { value: 'dark', label: 'Dark & intense', icon: 'fa-solid fa-moon' },
-      { value: 'laugh', label: 'Make me laugh', icon: 'fa-solid fa-face-laugh-beam' },
-    ],
-  },
-  {
-    id: 'priority',
-    title: 'What matters most to you?',
-    subtitle: 'The thing that makes an anime great.',
-    type: 'single',
-    options: [
-      { value: 'story', label: 'Story', icon: 'fa-solid fa-book-open' },
-      { value: 'action', label: 'Action', icon: 'fa-solid fa-burst' },
-      { value: 'characters', label: 'Characters', icon: 'fa-solid fa-users' },
-      { value: 'animation', label: 'Animation', icon: 'fa-solid fa-palette' },
-      { value: 'world', label: 'World-building', icon: 'fa-solid fa-earth-africa' },
-    ],
-  },
-];
-
-const MOOD_GENRES = {
-  hype: ['Action', 'Adventure', 'Sports'],
-  feelgood: ['Slice of Life', 'Comedy', 'Romance'],
-  emotional: ['Drama', 'Romance', 'Slice of Life'],
-  mindbending: ['Psychological', 'Mystery', 'Sci-Fi'],
-  dark: ['Psychological', 'Horror', 'Thriller', 'Drama'],
-  laugh: ['Comedy', 'Slice of Life'],
-};
-
-const PRIORITY_TAGS = {
-  story: ['Plot Twist', 'Tragedy', 'Coming of Age', 'Philosophy'],
-  action: ['Battle', 'Martial Arts', 'Super Power', 'War'],
-  characters: ['Ensemble Cast', 'Found Family', 'Anti-Hero', 'Coming of Age'],
-  animation: ['Surreal Comedy', 'Space', 'Magic', 'Cyberpunk'],
-  world: ['Post-Apocalyptic', 'Space', 'Magic', 'Alternate Universe', 'Dystopian'],
-};
-
-function lengthScore(anime, preference) {
-  if (!preference || preference === 'any') return { points: 6, reason: null };
-  const episodes = anime.episodes || 0;
-  if (preference === 'movie') {
-    return anime.format === 'MOVIE'
-      ? { points: 14, reason: 'A complete movie-night experience' }
-      : { points: 0, reason: null };
-  }
-  if (anime.format === 'MOVIE') return { points: 2, reason: null };
-  if (preference === 'short' && episodes > 0 && episodes <= 13)
-    return { points: 14, reason: `Short and bingeable at ${episodes} episodes` };
-  if (preference === 'season' && episodes >= 13 && episodes <= 30)
-    return { points: 14, reason: `A satisfying ${episodes}-episode season` };
-  if (preference === 'long' && episodes >= 40)
-    return { points: 14, reason: `A long journey with ${episodes} episodes` };
-  return { points: 3, reason: null };
+function CompatibilityRing({ value }) {
+  const radius = 26;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <span className="relative grid h-16 w-16 shrink-0 place-items-center" aria-label={`${value}% compatibility`}>
+      <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90">
+        <circle cx="32" cy="32" r={radius} fill="none" stroke="rgb(255 255 255 / 0.1)" strokeWidth="5" />
+        <circle
+          cx="32" cy="32" r={radius} fill="none" stroke="url(#compat-gradient)" strokeWidth="5"
+          strokeLinecap="round" strokeDasharray={circumference}
+          strokeDashoffset={circumference - (value / 100) * circumference}
+          className="transition-all duration-1000"
+        />
+        <defs>
+          <linearGradient id="compat-gradient" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#00ABF0" />
+            <stop offset="1" stopColor="#8B5CF6" />
+          </linearGradient>
+        </defs>
+      </svg>
+      <span className="absolute font-display text-sm font-extrabold">{value}%</span>
+    </span>
+  );
 }
 
-/**
- * Score every candidate against the quiz answers.
- * Weights: genres 38, themes/tags 24, mood 14, length 14, priority 10,
- * plus a small quality nudge from the AniList average score.
- */
-export function scoreRecommendations(pool, answers) {
-  const genres = answers.genres || [];
-  const themes = answers.themes || [];
-  const moodGenres = MOOD_GENRES[answers.mood] || [];
-  const priorityTags = PRIORITY_TAGS[answers.priority] || [];
+export default function Recommendations() {
+  const { quizPreferences, setQuizPreferences, isSaved, toggle } = useWatchlist();
+  const { isOnline } = useOnline();
+  const toast = useToast();
 
-  const watched = (answers.watched || []).filter((w) => w !== 'None').map((w) => w.toLowerCase());
-  const titleOf = (anime) => [anime.title?.english, anime.title?.romaji].filter(Boolean).join(' ').toLowerCase();
-  return pool
-    .filter((anime) => !watched.some((w) => titleOf(anime).includes(w)))
-    .map((anime) => {
-      const reasons = [];
-      let points = 0;
-      const maxPoints = 100;
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState(() => quizPreferences || {});
+  const [phase, setPhase] = useState('quiz'); // quiz | scoring | results | error
+  const [results, setResults] = useState([]);
+  const [westernPicks, setWesternPicks] = useState([]);
+  const [offlinePool, setOfflinePool] = useState(false);
 
-      const genreHits = (anime.genres || []).filter((g) => genres.includes(g));
-      if (genres.length) {
-        points += (genreHits.length / genres.length) * 38;
-        if (genreHits.length) reasons.push(`Matches your love of ${genreHits.join(' & ')}`);
+  const question = QUIZ_QUESTIONS[step];
+  const selected = answers[question.id];
+  const canContinue =
+    question.type === 'multi' ? (selected?.length || 0) > 0 : Boolean(selected);
+  const progress = ((step + (canContinue ? 1 : 0)) / QUIZ_QUESTIONS.length) * 100;
+
+  useEffect(() => {
+    if (phase !== 'quiz') return;
+    const tween = gsap.fromTo(
+      '.quiz-panel',
+      { x: 34, opacity: 0 },
+      { x: 0, opacity: 1, duration: 0.5, ease: 'power3.out' },
+    );
+    return () => tween.kill();
+  }, [step, phase]);
+
+  const choose = (value) => {
+    setAnswers((current) => {
+      if (question.type === 'single') return { ...current, [question.id]: value };
+      const list = current[question.id] || [];
+      if (list.includes(value)) {
+        return { ...current, [question.id]: list.filter((item) => item !== value) };
       }
+      if (list.length >= question.max) {
+        toast.info('That is the limit', `Pick up to ${question.max} for this question.`);
+        return current;
+      }
+      return { ...current, [question.id]: [...list, value] };
+    });
+  };
 
-      const tagNames = (anime.tags || [])
-        .filter((tag) => !tag.isGeneralSpoiler)
-        .map((tag) => tag.name);
-      const themeHits = themes.filter((theme) =>
-        tagNames.some((name) => name.toLowerCase() === theme.toLowerCase()),
+  const finish = async (finalAnswers) => {
+    setPhase('scoring');
+    setQuizPreferences(finalAnswers);
+    try {
+      const pool = await fetchRecommendationPool();
+      setResults(scoreRecommendations(pool, finalAnswers).slice(0, 12));
+      setOfflinePool(false);
+      setPhase('results');
+      toast.success('Your matches are ready', 'Scored against live AniList data.');
+    } catch (error) {
+      // Offline: score the built-in catalogue instead of failing the quiz.
+      setResults(scoreRecommendations(fallbackAnime, finalAnswers).slice(0, 12));
+      setOfflinePool(true);
+      setPhase('results');
+      toast.warning(
+        error.offline ? 'You are offline' : 'Live data unavailable',
+        'Matches were scored from the offline preview catalogue.',
       );
-      if (themes.length) {
-        points += (themeHits.length / themes.length) * 24;
-        if (themeHits.length) reasons.push(`Features ${themeHits.join(' & ').toLowerCase()} themes`);
-      }
+    }
+    try {
+      const western = await fetchWesternSections();
+      const wanted = (finalAnswers.genres || []).map((g) => g.toLowerCase());
+      const pool = [...(western.trending || []), ...(western.topRated || []), ...(western.movies || [])];
+      const seen = new Set();
+      const scored = pool
+        .filter((show) => !seen.has(show.id) && seen.add(show.id))
+        .map((show) => ({
+          show,
+          score:
+            (show.genres || []).filter((g) => wanted.includes(g.toLowerCase())).length * 10 +
+            (show.rating || 0) +
+            (finalAnswers.experience === 'newbie' ? (show.weight || 0) / 10 : 0) +
+            ((finalAnswers.experience === 'veteran' || finalAnswers.experience === 'otaku') &&
+            (show.rating || 0) >= 8 && (show.weight || 0) < 70 ? 8 : 0),
+        }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 10)
+        .map((entry) => entry.show);
+      setWesternPicks(scored);
+    } catch {
+      setWesternPicks([]);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-      const moodHits = (anime.genres || []).filter((g) => moodGenres.includes(g));
-      if (moodGenres.length && moodHits.length) {
-        points += Math.min(14, moodHits.length * 7);
-        reasons.push('Fits the mood you picked');
-      }
+  const next = () => {
+    if (!canContinue) return;
+    if (step < QUIZ_QUESTIONS.length - 1) setStep(step + 1);
+    else finish(answers);
+  };
 
-      const length = lengthScore(anime, answers.length);
-      points += length.points;
-      if (length.reason) reasons.push(length.reason);
+  const retake = () => {
+    setAnswers({});
+    setStep(0);
+    setResults([]);
+    setPhase('quiz');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-      const priorityHits = priorityTags.filter((tag) =>
-        tagNames.some((name) => name.toLowerCase() === tag.toLowerCase()),
-      );
-      if (priorityHits.length) {
-        points += Math.min(10, priorityHits.length * 5);
-        reasons.push(`Strong on ${answers.priority === 'world' ? 'world-building' : answers.priority}`);
-      }
+  const answerSummary = useMemo(() => {
+    const parts = [];
+    if (answers.genres?.length) parts.push(answers.genres.join(', '));
+    if (answers.themes?.length) parts.push(answers.themes.join(', '));
+    return parts.join(' · ');
+  }, [answers]);
 
-      // Experience level: newbies get popular essentials, veterans get
-      // high-rated titles they may have missed, mid gets balanced picks.
-      if (answers.experience === 'newbie' && (anime.popularity || 0) > 100000) {
-        points += 8; reasons.push('A perfect starter essential');
-      }
-      if (answers.experience === 'veteran' && anime.averageScore >= 78 && (anime.popularity || 0) < 120000) {
-        points += 8; reasons.push('A hidden gem for a veteran');
-      }
-      if (answers.experience === 'mid' && anime.averageScore >= 75) points += 4;
-      if (answers.experience === 'otaku' && anime.averageScore >= 80 && (anime.popularity || 0) < 80000) {
-        points += 10; reasons.push('A deep cut for a true otaku');
-      }
+  return (
+    <main className="bg-grid-glow mx-auto w-full max-w-[1440px] px-4 pb-16 pt-28 sm:px-6 lg:px-10">
+      <SectionHeading
+        eyebrow="Personalised"
+        title="Recommendations"
+        description="Five questions, then a JavaScript scoring algorithm matches real anime to your taste — genres, themes, length, mood and what matters most to you."
+      />
 
-      // Small quality nudge so great anime surface among equal matches.
-      if (anime.averageScore) points += Math.max(0, (anime.averageScore - 70) / 30) * 6;
+      {phase === 'quiz' && (
+        <section className="mx-auto max-w-3xl" aria-label="Recommendation quiz">
+          <div className="glass rounded-[28px] p-5 sm:p-8">
+            <div className="flex items-center justify-between text-xs font-bold uppercase tracking-[0.2em] text-muted">
+              <span>
+                Question {step + 1} of {QUIZ_QUESTIONS.length}
+              </span>
+              <span className="text-brand-blue">{Math.round(progress)}%</span>
+            </div>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin="0" aria-valuemax="100">
+              <div
+                className="bg-brand-gradient btn-shine h-full rounded-full shadow-glow-blue transition-all duration-500"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
 
-      const compatibility = Math.max(12, Math.min(99, Math.round((points / maxPoints) * 100)));
-      return { anime, compatibility, reasons: reasons.slice(0, 3) };
-    })
-    .sort((a, b) => b.compatibility - a.compatibility);
+            <div className="quiz-panel" key={question.id}>
+              <h2 className="mt-7 font-display text-2xl font-bold sm:text-[28px]">{question.title}</h2>
+              <p className="mt-1.5 text-sm text-muted">{question.subtitle}</p>
+
+              <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {question.options.map((option) => {
+                  const active =
+                    question.type === 'multi'
+                      ? (selected || []).includes(option.value)
+                      : selected === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => choose(option.value)}
+                      className={classNames(
+                        'group rounded-2xl p-4 text-left ring-1 transition duration-300 hover:-translate-y-0.5',
+                        active
+                          ? 'bg-brand-gradient btn-shine text-white shadow-glow-purple ring-transparent'
+                          : 'bg-white/[0.04] ring-white/[0.08] hover:bg-white/[0.08] hover:ring-brand-blue/50',
+                      )}
+                    >
+                      <span className="flex items-center justify-between">
+                        <i className={classNames(option.icon, 'text-lg', active ? 'text-white' : 'text-brand-blue')} aria-hidden="true" />
+                        {active && <i className="fa-solid fa-circle-check" aria-hidden="true" />}
+                      </span>
+                      <span className="mt-3 block font-display text-[15px] font-bold leading-snug">
+                        {option.label}
+                      </span>
+                      {option.hint && (
+                        <span className={classNames('mt-0.5 block text-xs', active ? 'text-white/85' : 'text-muted')}>
+                          {option.hint}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-8 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                disabled={step === 0}
+                onClick={() => setStep(step - 1)}
+                className="rounded-full border border-white/15 px-5 py-3 text-sm font-bold transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <i className="fa-solid fa-arrow-left mr-2 text-[11px]" aria-hidden="true" />
+                Previous
+              </button>
+              <button
+                type="button"
+                disabled={!canContinue}
+                onClick={next}
+                className="bg-brand-gradient btn-shine rounded-full px-7 py-3 text-sm font-bold text-white shadow-glow-blue transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {step === QUIZ_QUESTIONS.length - 1 ? (
+                  <>
+                    <i className="fa-solid fa-wand-magic-sparkles mr-2" aria-hidden="true" />
+                    Show my matches
+                  </>
+                ) : (
+                  <>
+                    Next
+                    <i className="fa-solid fa-arrow-right ml-2 text-[11px]" aria-hidden="true" />
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <p className="mt-5 text-center text-xs leading-relaxed text-muted">
+            <i className="fa-solid fa-lock mr-1.5 text-brand-blue" aria-hidden="true" />
+            Your answers are saved only in this browser so Home can personalise your rows.
+            {quizPreferences && ' We pre-filled your last answers — change anything and run it again.'}
+          </p>
+        </section>
+      )}
+
+      {phase === 'scoring' && (
+        <section className="mx-auto max-w-md py-16 text-center" aria-label="Scoring your matches">
+          <img
+            src="/images/illustrations/no-recommendations.svg"
+            alt=""
+            className="mx-auto h-44 animate-float-slow"
+          />
+          <h2 className="mt-6 font-display text-2xl font-bold">
+            Scoring anime against your taste<span className="text-gradient">…</span>
+          </h2>
+          <p className="mt-2 text-sm text-muted">
+            Comparing genres, themes, length, mood and priorities across the catalogue.
+          </p>
+          <div className="mx-auto mt-7 h-1.5 w-64 overflow-hidden rounded-full bg-white/10">
+            <div className="skeleton-surface h-full w-full rounded-full" />
+          </div>
+        </section>
+      )}
+
+      {phase === 'results' && (
+        <section aria-label="Your recommendations">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h2 className="font-display text-2xl font-bold sm:text-3xl">
+                Your top matches <span className="text-gradient">are ready</span>
+              </h2>
+              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">
+                {answerSummary && <>Based on: {answerSummary}. </>}
+                Percentages are an algorithmic compatibility score from your answers — not an AI
+                prediction.
+                {offlinePool && ' Scored from the offline preview catalogue.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={retake}
+              className="glass rounded-full px-5 py-3 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple"
+            >
+              <i className="fa-solid fa-rotate-right mr-2" aria-hidden="true" />
+              Retake quiz
+            </button>
+          </div>
+
+          {!results.length ? (
+            <EmptyState
+              illustration="/images/illustrations/no-recommendations.svg"
+              title="No matches this time"
+              message="The catalogue could not be scored right now. Retake the quiz or explore manually."
+              actionLabel="Retake quiz"
+              onAction={retake}
+            />
+          ) : (
+            <>
+              {/* Top match spotlight */}
+              <article className="ring-gradient relative mt-8 overflow-hidden rounded-[28px]">
+                {results[0].anime.bannerImage && (
+                  <img
+                    src={results[0].anime.bannerImage}
+                    alt=""
+                    loading="lazy"
+                    className="absolute inset-0 h-full w-full object-cover object-[center_20%] opacity-45"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-r from-ink via-ink/80 to-ink/30" />
+                <div className="relative flex flex-col gap-6 p-6 sm:flex-row sm:items-center sm:p-8">
+                  <Link
+                    to={`/anime/${results[0].anime.id}`}
+                    className="w-32 shrink-0 overflow-hidden rounded-2xl shadow-card ring-1 ring-white/20 sm:w-40"
+                  >
+                    <span className="block aspect-[2/3]">
+                      <PosterArt anime={results[0].anime} />
+                    </span>
+                  </Link>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-brand-blue">
+                      <i className="fa-solid fa-crown mr-1.5 text-amber-300" aria-hidden="true" />
+                      Your #1 match
+                    </p>
+                    <h3 className="mt-2 font-display text-2xl font-bold leading-tight sm:text-3xl">
+                      {animeTitle(results[0].anime)}
+                    </h3>
+                    <ul className="mt-3 grid gap-1.5 text-sm text-zinc-200">
+                      {results[0].reasons.map((reason) => (
+                        <li key={reason}>
+                          <i className="fa-solid fa-check mr-2 text-emerald-400" aria-hidden="true" />
+                          {reason}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-5 flex flex-wrap gap-3">
+                      <Link
+                        to={`/anime/${results[0].anime.id}`}
+                        className="bg-brand-gradient btn-shine rounded-full px-5 py-2.5 text-sm font-bold text-white shadow-glow-blue transition hover:brightness-110"
+                      >
+                        View details
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => toggle(results[0].anime)}
+                        className="glass rounded-full px-5 py-2.5 text-sm font-bold transition hover:bg-white/15"
+                      >
+                        <i className={isSaved(results[0].anime.id) ? 'fa-solid fa-bookmark mr-2 text-brand-blue' : 'fa-regular fa-bookmark mr-2'} aria-hidden="true" />
+                        {isSaved(results[0].anime.id) ? 'Saved to My List' : 'Save to My List'}
+                      </button>
+                    </div>
+                  </div>
+                  <CompatibilityRing value={results[0].compatibility} />
+                </div>
+              </article>
+
+              {/* Remaining matches */}
+              <div className="mt-10 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {results.slice(1).map(({ anime, compatibility, reasons }) => (
+                  <article
+                    key={anime.id}
+                    className="flex gap-4 rounded-3xl bg-card p-4 ring-1 ring-white/[0.06] transition duration-500 hover:-translate-y-1 hover:shadow-glow-purple hover:ring-brand-purple/50"
+                  >
+                    <Link to={`/anime/${anime.id}`} className="w-24 shrink-0 overflow-hidden rounded-2xl">
+                      <span className="block aspect-[2/3]">
+                        <PosterArt anime={anime} />
+                      </span>
+                    </Link>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <Link to={`/anime/${anime.id}`} className="min-w-0">
+                          <h3 className="line-clamp-2 font-display text-[15px] font-bold leading-snug hover:text-brand-blue">
+                            {animeTitle(anime)}
+                          </h3>
+                        </Link>
+                        <span className="bg-brand-gradient btn-shine shrink-0 rounded-full px-2.5 py-1 text-[11px] font-extrabold text-white">
+                          {compatibility}%
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted">
+                        {[anime.seasonYear, scoreLabel(anime.averageScore) && `★ ${scoreLabel(anime.averageScore)}`, anime.genres?.slice(0, 2).join(' · ')]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                      <ul className="mt-2.5 grid gap-1 text-[12.5px] leading-snug text-zinc-300">
+                        {reasons.slice(0, 2).map((reason) => (
+                          <li key={reason}>
+                            <i className="fa-solid fa-check mr-1.5 text-[10px] text-emerald-400" aria-hidden="true" />
+                            {reason}
+                          </li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        onClick={() => toggle(anime)}
+                        className="mt-3 text-xs font-bold text-brand-blue transition hover:text-white"
+                      >
+                        <i className={isSaved(anime.id) ? 'fa-solid fa-bookmark mr-1.5' : 'fa-regular fa-bookmark mr-1.5'} aria-hidden="true" />
+                        {isSaved(anime.id) ? 'Saved — tap to remove' : 'Save to My List'}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {westernPicks.length > 0 && (
+                <section className="mt-14" aria-label="Western animation picks for you">
+                  <h3 className="font-display text-2xl font-bold">
+                    Western animation <span className="text-gradient">picks for you</span>
+                  </h3>
+                  <p className="mt-1.5 text-sm text-muted">
+                    DC, Marvel and western hits matched to your quiz genres and TVmaze ratings.
+                  </p>
+                  <div className="scrollbar-none -mx-4 mt-6 flex gap-4 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
+                    {westernPicks.map((show, index) => (
+                      <div key={show.id} className="w-[168px] shrink-0 sm:w-[184px]">
+                        <WesternCard show={show} rank={index + 1} />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <p className="mt-10 text-center text-sm text-muted">
+                Want more?{' '}
+                <Link to="/explore" className="font-bold text-brand-blue hover:text-white">
+                  Explore the full catalogue
+                </Link>{' '}
+                or{' '}
+                <button type="button" onClick={retake} className="font-bold text-brand-blue hover:text-white">
+                  retake the quiz
+                </button>
+                .
+              </p>
+            </>
+          )}
+        </section>
+      )}
+
+      {phase === 'error' && (
+        <ErrorState
+          title="Recommendations unavailable"
+          message={isOnline ? 'Something went wrong while scoring.' : 'You are offline.'}
+          onRetry={retake}
+        />
+      )}
+    </main>
+  );
 }

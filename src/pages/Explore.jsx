@@ -10,7 +10,7 @@ import { fallbackAnime } from '../data/fallbackAnime.js';
 import { useOnline, useToast } from '../context/AppProviders.jsx';
 import { useReveal } from '../hooks/useReveal.js';
 import WesternCard from '../components/WesternCard.jsx';
-import { fetchWesternSections, searchWestern } from '../services/tvmaze.js';
+import { fetchWesternSections, searchWestern, westernShowPath } from '../services/tvmaze.js';
 import { classNames } from '../utils/format.js';
 
 const DEFAULT_FILTERS = { genre: '', format: '', year: '', season: '', sort: 'popularity' };
@@ -270,7 +270,7 @@ export default function Explore() {
                   role="option"
                   aria-selected="false"
                   onClick={() => {
-                    navigate(`/western/${suggestion.show.tvmazeId}`);
+                    navigate(westernShowPath(suggestion.show));
                     setShowSuggestions(false);
                   }}
                 >

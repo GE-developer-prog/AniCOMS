@@ -1,9 +1,9 @@
 import { useNavigate } from 'react-router-dom';
-import { isAiringNow } from '../services/tvmaze.js';
+import { isAiringNow, westernShowPath } from '../services/tvmaze.js';
 
 export default function WesternCard({ show, rank, onOpen, className = '' }) {
   const navigate = useNavigate();
-  const open = () => (onOpen ? onOpen(show) : navigate(`/western/${show.tvmazeId}`));
+  const open = () => { if (onOpen) onOpen(show); else navigate(westernShowPath(show)); };
   return (
     <article className={`group relative w-[162px] shrink-0 snap-start sm:w-[186px] lg:w-[204px] ${className}`}>
       <button
@@ -41,7 +41,7 @@ export default function WesternCard({ show, rank, onOpen, className = '' }) {
           )}
           {show.status && !isAiringNow(show) && (
             <span className="absolute right-2 top-2 rounded-full bg-ink/70 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-zinc-300 backdrop-blur-md">
-              {show.status === 'In Development' || (show.premiered && show.premiered > new Date().toISOString().slice(0, 10)) || (show.nextEpisodeAirdate && (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 21) ? 'Coming soon' : 'Not airing'}
+              {show.status === 'In Development' || (show.premiered && show.premiered > new Date().toISOString().slice(0, 10)) || (show.nextEpisodeAirdate && (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 21) ? 'Coming soon' : show.status === 'Movie' ? 'Movie' : 'Not airing'}
             </span>
           )}
           {isAiringNow(show) && (

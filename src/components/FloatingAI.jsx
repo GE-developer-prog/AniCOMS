@@ -4,7 +4,7 @@ import { LogoMark } from './Logo.jsx';
 import { PosterArt } from './AnimeCard.jsx';
 import { useAlert, useOnline, useTheme, useToast, useWatchlist } from '../context/AppProviders.jsx';
 import { fetchByGenres, fetchAnimeDetails, searchAnime, ANIME_GENRES } from '../services/anilist.js';
-import { searchWestern } from '../services/tvmaze.js';
+import { searchWestern, westernShowPath } from '../services/tvmaze.js';
 import { fallbackAnime } from '../data/fallbackAnime.js';
 import { animeTitle, classNames, scoreLabel } from '../utils/format.js';
 
@@ -238,6 +238,18 @@ export default function FloatingAI() {
         }
       }
 
+      // Western cartoon recommendation via TVmaze+iTunes+TMDB partners
+      if (has('cartoon', 'western') && has('recommend', 'suggest', 'show', 'find', 'best')) {
+        const term = text.replace(/.*(?:recommend|suggest|show|find)\s+(?:me\s+)?(?:a\s+)?/i, '').replace(/\b(cartoon|western animation|western)\b/gi, '').trim() || 'animated';
+        const shows = isOnline ? await searchWestern(term).catch(() => []) : [];
+        if (shows.length) {
+          return reply(`Western animation picks for you: ${shows.slice(0, 4).map((s) => s.title).join(', ')}.`, {
+            actions: shows.slice(0, 3).map((s) => ({ label: s.title, to: westernShowPath(s) })),
+          });
+        }
+        return reply('I could not fetch western animation right now — try again in a moment.', { actions: [{ label: 'Open Western', to: '/western' }] });
+      }
+
       // "I need an anime like Naruto" — AniList recommendations for that title
       const likeMatch = text.match(/(?:like|similar to)\s+(.+?)(?:\s+anime)?$/i);
       if (likeMatch && has('anime', 'recommend', 'need', 'want', 'like', 'similar')) {
@@ -289,7 +301,7 @@ export default function FloatingAI() {
             );
         if (!results.length && western.length) {
           return reply(`Found western animation for “${query}”: ${western.slice(0, 4).map((s) => s.title).join(', ')}.`, {
-            actions: western.slice(0, 3).map((s) => ({ label: s.title, to: `/western/${s.tvmazeId}` })),
+            actions: western.slice(0, 3).map((s) => ({ label: s.title, to: westernShowPath(s) })),
           });
         }
         if (!results.length) {

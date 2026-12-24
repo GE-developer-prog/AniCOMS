@@ -97,7 +97,7 @@ export default function Cast() {
       ]);
       setResults([
         ...anime.map((item) => ({ kind: 'anime', id: item.id, title: animeTitle(item), image: item.coverImage?.large })),
-        ...western.slice(0, 6).map((item) => ({ kind: 'western', id: item.tvmazeId, title: item.title, image: item.image })),
+        ...western.filter((item) => item.tvmazeId).slice(0, 6).map((item) => ({ kind: 'western', id: item.tvmazeId, title: item.title, image: item.image })),
       ]);
       setSearching(false);
     }, 350);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PosterArt } from './AnimeCard.jsx';
 import { searchAnime } from '../services/anilist.js';
-import { searchWestern } from '../services/tvmaze.js';
+import { searchWestern, westernShowPath } from '../services/tvmaze.js';
 import { fallbackAnime } from '../data/fallbackAnime.js';
 import { animeTitle, classNames, scoreLabel } from '../utils/format.js';
 import { useTheme } from '../context/AppProviders.jsx';
@@ -98,7 +98,7 @@ export default function CommandPalette() {
 
   const choose = (result) => {
     close();
-    if (result.kind === 'western') navigate(`/western/${result.show.tvmazeId}`);
+    if (result.kind === 'western') navigate(westernShowPath(result.show));
     else navigate(`/anime/${result.anime.id}`);
   };
 

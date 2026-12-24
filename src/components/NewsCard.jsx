@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { newsDateLabel } from '../services/news.js';
 import { searchAnime } from '../services/anilist.js';
 import { searchWestern } from '../services/tvmaze.js';
-import NewsShareCard from './NewsShareCard.jsx';
+import { shareUrl } from '../utils/share.js';
 
 const CATEGORY_STYLE = {
   Anime: ['fa-solid fa-clapperboard', 'text-brand-blue'],
@@ -79,8 +79,7 @@ export default function NewsCard({ item }) {
   const [icon, color] = CATEGORY_STYLE[category] || ['fa-solid fa-newspaper', 'text-brand-blue'];
   const [image, setImage] = useState(item.image || null);
   const [imageFailed, setImageFailed] = useState(false);
-  const [sharing, setSharing] = useState(false);
-  const cardRef = useRef(null);
+    const cardRef = useRef(null);
 
   useEffect(() => {
     if (item.image) return undefined;
@@ -168,8 +167,8 @@ export default function NewsCard({ item }) {
         </a>
         <button
           type="button"
-          onClick={() => setSharing(true)}
-          aria-label={`Share card for: ${item.title}`}
+          onClick={() => shareUrl({ title: item.title, url: item.link }).catch(() => {})}
+          aria-label={`Share for: ${item.title}`}
           className="glass inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition hover:border-brand-purple/60 hover:text-brand-purple active:scale-95"
         >
           <i className="fa-solid fa-share-nodes" aria-hidden="true" />
@@ -177,9 +176,6 @@ export default function NewsCard({ item }) {
         </button>
         </div>
       </div>
-      {sharing && (
-        <NewsShareCard item={item} image={imageFailed ? null : image} onClose={() => setSharing(false)} />
-      )}
     </article>
   );
 }

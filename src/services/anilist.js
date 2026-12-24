@@ -231,7 +231,15 @@ export async function gql(query, variables = {}, { force = false, priority = 'no
           });
         }
         if (!response.ok) {
-          throw new AniListError(`AniList request failed (${response.status}).`, {
+          let detail = '';
+          try {
+            const body = await response.json();
+            detail = body?.errors?.[0]?.message || '';
+          } catch { /* non-JSON error body */ }
+          if (import.meta.env.DEV) {
+            console.warn('[AniList]', response.status, detail || 'request failed');
+          }
+          throw new AniListError(detail || `AniList request failed (${response.status}).`, {
             status: response.status,
           });
         }
@@ -276,23 +284,28 @@ const page = (alias, args, perPage = 10, fields = MEDIA_CARD_FIELDS) => `
 const genreRow = (alias, genre) =>
   page(alias, `genre_in: ["${genre}"], sort: POPULARITY_DESC`, 8);
 
-/** Homepage rows in 3 smaller requests, sent one at a time through the
+/** Homepage rows in 5 small requests, sent one at a time through the
  * paced queue above. The core chunk goes first; movies/series and genre
  * rows are low priority so a visitor's search can jump ahead of them. */
 export async function fetchHomeSections() {
   const year = new Date().getFullYear();
+  // Small chunks only — AniList's degraded API rejects heavier
+  // multi-row queries with 400 (complexity). Paced queue + 15-min
+  // cache keep the extra requests cheap.
   const chunks = [
     `query {
       ${page('trending', 'sort: TRENDING_DESC', 10, MEDIA_FIELDS)}
       ${page('popular', 'sort: POPULARITY_DESC')}
       ${page('topRated', 'sort: SCORE_DESC')}
+    }`,
+    `query {
       ${page('airingNow', 'status: RELEASING, sort: TRENDING_DESC')}
       ${page('comingSoon', 'status: NOT_YET_RELEASED, sort: POPULARITY_DESC')}
     }`,
     `query {
       ${page('movies', 'format: MOVIE, sort: POPULARITY_DESC')}
       ${page('series', 'format_in: [TV, TV_SHORT, ONA], sort: POPULARITY_DESC')}
-      ${page('recent', `seasonYear_greater: ${year - 2}, sort: START_DATE_DESC`)}
+      ${page('recent', `startDate_greater: ${(year - 2) * 10000 + 101}, sort: START_DATE_DESC`)}
       ${page('hiddenGems', 'averageScore_greater: 78, popularity_lesser: 60000, sort: SCORE_DESC')}
     }`,
     `query {
@@ -300,6 +313,8 @@ export async function fetchHomeSections() {
       ${genreRow('adventure', 'Adventure')}
       ${genreRow('romance', 'Romance')}
       ${genreRow('comedy', 'Comedy')}
+    }`,
+    `query {
       ${genreRow('fantasy', 'Fantasy')}
       ${genreRow('sciFi', 'Sci-Fi')}
       ${genreRow('psychological', 'Psychological')}
@@ -352,6 +367,7 @@ export async function fetchExplore({
   sort = 'popularity',
   page: pageNumber = 1,
   perPage = 24,
+  searchMatch = false,
 } = {}) {
   const query = `query (
     $page: Int, $perPage: Int, $search: String, $genre: String,
@@ -362,7 +378,7 @@ export async function fetchExplore({
       media(
         type: ANIME, isAdult: $adult, search: $search, genre: $genre, tag: $tag,
         format: $format, seasonYear: $year, season: $season, sort: $sort
-      ) { ${MEDIA_FIELDS} }
+      ) { ${MEDIA_CARD_FIELDS} }
     }
   }`;
   const variables = {
@@ -374,7 +390,7 @@ export async function fetchExplore({
     format: format || undefined,
     year: year ? Number(year) : undefined,
     season: season || undefined,
-    sort: [EXPLORE_SORTS[sort] || EXPLORE_SORTS.popularity],
+    sort: [searchMatch && search.trim() ? 'SEARCH_MATCH' : EXPLORE_SORTS[sort] || EXPLORE_SORTS.popularity],
     adult: genre === 'Hentai',
   };
   const data = await gql(query, variables);
@@ -386,8 +402,24 @@ export async function fetchExplore({
 
 export async function searchAnime(search, perPage = 8) {
   if (!search?.trim()) return [];
-  const { items } = await fetchExplore({ search, perPage, sort: 'popularity' });
-  return items;
+  const query = `query ($search: String, $perPage: Int) {
+    Page(page: 1, perPage: $perPage) {
+      media(type: ANIME, isAdult: false, search: $search, sort: [SEARCH_MATCH]) {
+        id
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        averageScore
+        seasonYear
+        format
+        episodes
+        status
+        genres
+        nextAiringEpisode { episode airingAt }
+      }
+    }
+  }`;
+  const data = await gql(query, { search: search.trim(), perPage }, { priority: 'high' });
+  return data.Page?.media || [];
 }
 
 /** Anime movies only — never mixed with live-action catalogue results. */
@@ -398,8 +430,8 @@ export async function fetchMovieSections({ genre = '', sort = 'popularity' } = {
   const query = `query {
     ${page('popular', `${genreArg}format: MOVIE, sort: ${sortArg}`)}
     ${page('topRated', `${genreArg}format: MOVIE, sort: SCORE_DESC`)}
-    ${page('recent', `${genreArg}format: MOVIE, seasonYear_greater: ${year - 3}, sort: START_DATE_DESC`)}
-    ${page('classics', `${genreArg}format: MOVIE, seasonYear_lesser: 2006, sort: SCORE_DESC`)}
+    ${page('recent', `${genreArg}format: MOVIE, startDate_greater: ${(year - 3) * 10000 + 101}, sort: START_DATE_DESC`)}
+    ${page('classics', `${genreArg}format: MOVIE, startDate_lesser: 20061231, sort: SCORE_DESC`)}
     ${page('recommended', `${genreArg}format: MOVIE, averageScore_greater: 78, sort: POPULARITY_DESC`)}
   }`;
   const data = await gql(query);

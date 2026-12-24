@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import NewsShareCard from '../components/NewsShareCard.jsx';
 import { EmptyState } from '../components/States.jsx';
-import { fetchNextEpisode, fetchWesternCast, fetchWesternShow } from '../services/tvmaze.js';
+import { fetchNextEpisode, fetchWesternCast, fetchWesternShow, fetchWesternTrailer } from '../services/tvmaze.js';
+import { useTrailer } from '../components/TrailerModal.jsx';
 import { useToast, useWatchlist } from '../context/AppProviders.jsx';
 import { useReveal } from '../hooks/useReveal.js';
 
@@ -13,9 +13,10 @@ export default function WesternDetails() {
   const [cast, setCast] = useState([]);
   const [next, setNext] = useState(null);
   const [status, setStatus] = useState('loading');
-  const [sharing, setSharing] = useState(false);
-  const { toggle, isSaved } = useWatchlist();
+    const { toggle, isSaved } = useWatchlist();
   const toast = useToast();
+  const { openTrailer } = useTrailer();
+  const [trailerLoading, setTrailerLoading] = useState(false);
   useReveal([show]);
 
   useEffect(() => {
@@ -194,29 +195,31 @@ export default function WesternDetails() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSharing(true)}
-                  className="glass inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple"
-                >
-                  <i className="fa-solid fa-image" aria-hidden="true" />
-                  Share card
-                </button>
-                <button
-                  type="button"
                   onClick={share}
                   className="glass inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-bold transition hover:border-brand-blue/60 hover:text-brand-blue"
                 >
                   <i className="fa-solid fa-share-nodes" aria-hidden="true" />
                   Share
                 </button>
-                <a
-                  href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`${show.title} official trailer`)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="glass inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-bold transition hover:border-rose-400/60 hover:text-rose-300"
+                <button
+                  type="button"
+                  disabled={trailerLoading}
+                  onClick={async () => {
+                    setTrailerLoading(true);
+                    const key = await fetchWesternTrailer(show).catch(() => null);
+                    setTrailerLoading(false);
+                    if (key) {
+                      openTrailer({ title: { english: show.title }, trailer: { id: key, site: 'youtube' } });
+                    } else {
+                      toast.info('No in-app trailer found', 'Opening a YouTube search for the official trailer.');
+                      window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(`${show.title} official trailer`)}`, '_blank', 'noopener,noreferrer');
+                    }
+                  }}
+                  className="glass inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-bold transition hover:border-rose-400/60 hover:text-rose-300 disabled:opacity-60"
                 >
-                  <i className="fa-brands fa-youtube text-rose-400" aria-hidden="true" />
-                  Find official trailer
-                </a>
+                  <i className={trailerLoading ? 'fa-solid fa-circle-notch animate-spin text-rose-400' : 'fa-brands fa-youtube text-rose-400'} aria-hidden="true" />
+                  {trailerLoading ? 'Finding trailer…' : 'Watch trailer'}
+                </button>
                 {show.officialSite && (
                   <a
                     href={show.officialSite}
@@ -317,20 +320,6 @@ export default function WesternDetails() {
               ))}
           </div>
         </section>
-      )}
-
-      {sharing && (
-        <NewsShareCard
-          item={{
-            title: show.title,
-            categories: ['Western Animation'],
-            source: show.network || 'TVmaze',
-            rating: show.rating ? show.rating.toFixed(1) : null,
-            link: window.location.href,
-          }}
-          image={show.image}
-          onClose={() => setSharing(false)}
-        />
       )}
     </div>
   );

@@ -59,7 +59,7 @@ export default function InstallApp({ className = '' }) {
         className={`bg-brand-gradient btn-shine inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold text-white shadow-glow-blue transition hover:scale-[1.03] active:scale-95 ${className}`}
       >
         <i className="fa-solid fa-download" aria-hidden="true" />
-        {ios || android ? 'Add AniCOMS to Home Screen' : 'Install AniCOMS app'}
+        Download AniCOMS
       </button>
 
       {showHelp && (
