@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import AnimeCard from '../components/AnimeCard.jsx';
 import AnimeRow from '../components/AnimeRow.jsx';
@@ -9,10 +9,9 @@ import { useReveal } from '../hooks/useReveal.js';
 
 export default function MyList() {
   const {
-    items, count, clear, importItems, recentlyViewed, quizPreferences,
+    items, count, clear, recentlyViewed, quizPreferences,
     setQuizPreferences, clearAllLocalData,
   } = useWatchlist();
-  const importRef = useRef(null);
   const { confirm } = useAlert();
   const toast = useToast();
   const [sort, setSort] = useState('recent');
@@ -71,45 +70,10 @@ export default function MyList() {
       .map((anime, index) => `${index + 1}. ${animeTitle(anime)}${anime.seasonYear ? ` (${anime.seasonYear})` : ''}`)
       .join('\n');
     try {
-      await navigator.clipboard.writeText(`My AniCOMS list:\n${text}`);
+      await navigator.clipboard.writeText(`My watch list:\n${text}`);
       toast.success('List copied', 'Paste it anywhere to share your watchlist.');
     } catch {
       toast.error('Copy failed', 'Your browser blocked clipboard access.');
-    }
-  };
-
-  const exportList = () => {
-    const backup = {
-      app: 'AniCOMS',
-      exportedAt: new Date().toISOString(),
-      items,
-      quizPreferences,
-    };
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }),
-    );
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'anicoms-my-list-backup.json';
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success('Backup downloaded', 'Import this file on any device to restore your list.');
-  };
-
-  const importList = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    try {
-      const data = JSON.parse(await file.text());
-      const added = importItems(data.items || data);
-      if (data.quizPreferences) setQuizPreferences(data.quizPreferences);
-      toast.success(
-        'List imported',
-        added > 0 ? `${added} title${added === 1 ? '' : 's'} added to My List.` : 'Everything in that backup is already saved.',
-      );
-    } catch {
-      toast.error('Import failed', 'That file is not a valid AniCOMS backup.');
     }
   };
 
@@ -130,24 +94,6 @@ export default function MyList() {
 
       {count === 0 ? (
         <>
-          <div className="mb-6">
-            <button
-              type="button"
-              onClick={() => importRef.current?.click()}
-              className="glass rounded-full px-4 py-2.5 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple"
-            >
-              <i className="fa-solid fa-file-import mr-2" aria-hidden="true" />
-              Import a backup from another device
-            </button>
-            <input
-              ref={importRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              aria-label="Import AniCOMS backup file"
-              onChange={importList}
-            />
-          </div>
           <EmptyState
           illustration="/images/illustrations/empty-watchlist.svg"
           title="Your list is empty"
@@ -180,30 +126,6 @@ export default function MyList() {
               <i className="fa-solid fa-copy mr-2" aria-hidden="true" />
               Copy list
             </button>
-            <button
-              type="button"
-              onClick={exportList}
-              className="glass rounded-full px-4 py-2.5 text-sm font-bold transition hover:border-brand-blue/60 hover:text-brand-blue"
-            >
-              <i className="fa-solid fa-file-export mr-2" aria-hidden="true" />
-              Export backup
-            </button>
-            <button
-              type="button"
-              onClick={() => importRef.current?.click()}
-              className="glass rounded-full px-4 py-2.5 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple"
-            >
-              <i className="fa-solid fa-file-import mr-2" aria-hidden="true" />
-              Import backup
-            </button>
-            <input
-              ref={importRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              aria-label="Import AniCOMS backup file"
-              onChange={importList}
-            />
             <Link
               to="/explore"
               className="glass rounded-full px-4 py-2.5 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple"

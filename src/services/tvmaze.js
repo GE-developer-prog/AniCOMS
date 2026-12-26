@@ -11,8 +11,15 @@ const cache = new Map();
 let queue = Promise.resolve();
 let lastRequestAt = 0;
 
+function readPersisted(path) {
+  try {
+    const raw = localStorage.getItem(`anicoms-tvmaze:${path}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
 function getJson(path) {
-  const hit = cache.get(path);
+  const hit = cache.get(path) || readPersisted(path);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return Promise.resolve(hit.data);
   const run = async () => {
     const wait = Math.max(0, 350 - (Date.now() - lastRequestAt));
@@ -32,6 +39,7 @@ function getJson(path) {
         if (!response.ok) throw new Error(`TVmaze responded ${response.status}`);
         const data = await response.json();
         cache.set(path, { at: Date.now(), data });
+        try { localStorage.setItem(`anicoms-tvmaze:${path}`, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full */ }
         return data;
       } finally {
         clearTimeout(timer);
@@ -41,7 +49,13 @@ function getJson(path) {
   };
   const result = queue.then(run, run);
   queue = result.catch(() => {});
-  return result;
+  // Never fail the page for a refresh: if the live request dies but we
+  // have an older cached copy, serve that instead of an error.
+  return result.catch((error) => {
+    const stale = cache.get(path) || readPersisted(path);
+    if (stale) return stale.data;
+    throw error;
+  });
 }
 
 export function normaliseShow(show) {
@@ -141,40 +155,94 @@ export async function searchWestern(query, { exactOnly = false } = {}) {
     }
   }
   const year = q.match(/\b(19|20)\d{2}\b/)?.[0];
-  return shows.sort((a, b) =>
+  // Western tag must mean western: TVmaze also lists anime (genre
+  // "Anime") — those belong to AniList with an Anime tag, never here.
+  return shows
+    .filter((show) => !(show.genres || []).includes('Anime'))
+    .sort((a, b) =>
     score(b) - score(a) ||
     Number(year && b.year === year) - Number(year && a.year === year) ||
-    (b.weight || 0) - (a.weight || 0));
+      (b.weight || 0) - (a.weight || 0));
 }
 
 // Backup catalogue: iTunes Search API (free, no key) covers animated
 // MOVIES TVmaze lacks — Spider-Verse, Incredibles, Batman films.
+// Apple allows roughly 20 Search API calls a minute, and AniCOMS asks
+// for the western sections on Home, Western, Movies, Trailers and
+// more — so every iTunes search is cached (memory + localStorage,
+// 30 minutes, stale copy served if a refresh fails) and identical
+// searches already in flight share one request. Without this, a few
+// page changes burst past Apple's limit and Animated Films / western
+// movies come back empty even though the catalogue has them.
+const ITUNES_CACHE_TTL_MS = 30 * 60 * 1000;
+const itunesCache = new Map();
+const itunesInFlight = new Map();
+
+function readPersistedItunes(key) {
+  try {
+    const raw = localStorage.getItem(`anicoms-itunes:${key}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
 async function searchItunesMovies(q) {
-  const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=movie&entity=movie&limit=10`;
-  const response = await fetch(url);
-  if (!response.ok) return [];
-  const data = await response.json();
-  return (data.results || [])
-    .filter((r) => /animat|family|kids/i.test(r.primaryGenreName || ''))
-    .map((r) => ({
-      id: `itunes-${r.trackId}`,
-      tvmazeId: null,
-      title: r.trackName,
-      type: 'Animation',
-      genres: [r.primaryGenreName].filter(Boolean),
-      status: 'Movie',
-      premiered: r.releaseDate?.slice(0, 10) || null,
-      year: r.releaseDate?.slice(0, 4) || null,
-      rating: null,
-      weight: 50,
-      network: 'Apple TV',
-      image: r.artworkUrl100?.replace('100x100', '600x600') || null,
-      summary: r.longDescription || r.shortDescription || '',
-      officialSite: r.trackViewUrl || null,
-      source: 'itunes',
-      nextEpisodeUrl: null,
-      nextEpisodeAirdate: null,
-    }));
+  const key = q.trim().toLowerCase();
+  const hit = itunesCache.get(key) || readPersistedItunes(key);
+  if (hit && Date.now() - hit.at < ITUNES_CACHE_TTL_MS) return hit.data;
+  if (itunesInFlight.has(key)) return itunesInFlight.get(key);
+  const run = (async () => {
+    // country=US pins the full US storefront (Apple's documented
+    // default) so every visitor searches the same catalogue instead
+    // of a smaller local store that may not list these films.
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=movie&entity=movie&limit=25&country=US`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) return hit?.data || [];
+      const data = await response.json();
+      const movies = (data.results || [])
+        // Animation only, never live action: the genre must say
+        // Animation/Family/Kids, OR the title/description must call
+        // it animated — Spider-Verse is filed under Action &
+        // Adventure, so genre alone used to throw it away.
+        .filter((r) => /animat|family|kids/i.test(r.primaryGenreName || '')
+          || /\banimat(ed|ion)\b/i.test(`${r.trackName || ''} ${r.longDescription || r.shortDescription || ''}`))
+        .map((r) => ({
+          id: `itunes-${r.trackId}`,
+          tvmazeId: null,
+          title: r.trackName,
+          type: 'Animation',
+          genres: [...new Set(['Animation', r.primaryGenreName].filter(Boolean))],
+          status: 'Movie',
+          premiered: r.releaseDate?.slice(0, 10) || null,
+          year: r.releaseDate?.slice(0, 4) || null,
+          rating: null,
+          weight: 50,
+          network: 'Apple TV',
+          image: r.artworkUrl100?.replace('100x100', '600x600') || null,
+          summary: r.longDescription || r.shortDescription || '',
+          officialSite: r.trackViewUrl || null,
+          source: 'itunes',
+          nextEpisodeUrl: null,
+          nextEpisodeAirdate: null,
+        }));
+      // Only cache real results: an empty answer (rate limit, blip)
+      // must not hide the row for the next 30 minutes.
+      if (movies.length) {
+        itunesCache.set(key, { at: Date.now(), data: movies });
+        try { localStorage.setItem(`anicoms-itunes:${key}`, JSON.stringify({ at: Date.now(), data: movies })); } catch { /* storage full */ }
+      }
+      return movies.length ? movies : (hit?.data || []);
+    } catch {
+      return hit?.data || [];
+    } finally {
+      clearTimeout(timer);
+      itunesInFlight.delete(key);
+    }
+  })();
+  itunesInFlight.set(key, run);
+  return run;
 }
 
 async function searchMany(queries) {
@@ -227,37 +295,76 @@ export async function fetchWesternSections() {
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
     .filter(isComingSoon)
     .slice(0, 14);
-  // Partner backup: iTunes animated movies with future release dates
-  // join Coming Soon (TVmaze covers series, iTunes covers movies).
-  let moviesComingSoon = [];
-  try {
-    const batches = await Promise.allSettled(
-      ['animated movie', 'Pixar', 'DreamWorks', 'Spider-Verse', 'Batman animated'].map((t) => searchItunesMovies(t)),
-    );
-    const seen = new Set();
-    moviesComingSoon = batches
-      .flatMap((b) => (b.status === 'fulfilled' ? b.value : []))
-      .filter((m) => m.premiered && m.premiered > today && !seen.has(m.id) && seen.add(m.id))
-      .sort((a, b) => a.premiered.localeCompare(b.premiered))
-      .slice(0, 14);
-  } catch { moviesComingSoon = []; }
   // Animated movies row (iTunes + TMDB partners) feeds Western page,
-  // Top Rated and Recommendations western picks.
+  // Top Rated and Recommendations western picks. Coming Soon movies
+  // are picked from this same pool — asking iTunes the same five
+  // questions twice in one load wasted half of Apple's per-minute
+  // allowance for identical answers.
   let movies = [];
+  let moviesComingSoon = [];
   try {
     const batches = await Promise.allSettled([
       searchItunesMovies('animated movie'), searchItunesMovies('Pixar'),
+      searchItunesMovies('Batman animated'), searchItunesMovies('Marvel animated'),
+      searchItunesMovies('Spider-Verse'), searchItunesMovies('DreamWorks'),
+      searchItunesMovies('DC animated'), searchItunesMovies('Disney animated'),
       searchTmdbAnimation('Batman animated'), searchTmdbAnimation('Spider-Verse'),
+      searchTmdbAnimation('DC animated'), searchTmdbAnimation('Marvel animated'),
     ]);
     const seen = new Set();
-    movies = batches.flatMap((b) => (b.status === 'fulfilled' ? b.value : []))
-      .filter((m) => !seen.has(m.title.toLowerCase()) && seen.add(m.title.toLowerCase()))
+    const pool = batches.flatMap((b) => (b.status === 'fulfilled' ? b.value : []))
+      .filter((m) => !seen.has(m.title.toLowerCase()) && seen.add(m.title.toLowerCase()));
+    movies = pool.slice(0, 24);
+    // Partner backup: animated movies with future release dates join
+    // Coming Soon (TVmaze covers series, iTunes/TMDB cover movies).
+    moviesComingSoon = pool
+      .filter((m) => m.premiered && m.premiered > today)
+      .sort((a, b) => a.premiered.localeCompare(b.premiered))
       .slice(0, 14);
-  } catch { movies = []; }
+  } catch { movies = []; moviesComingSoon = []; }
   const byRating = (list) =>
     [...list].filter((show) => show.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
+  // Recent releases: real premiere/release dates from all 3 partners
+  // (TVmaze series + iTunes/TMDB movies), already out, newest first.
+  const twoYearsAgo = new Date(Date.now() - 730 * 86400000).toISOString().slice(0, 10);
+  const recentWestern = [...dc, ...marvel, ...hits, ...movies]
+    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
+    .filter((s) => s.premiered && s.premiered <= today && s.premiered >= twoYearsAgo)
+    .filter((s) => !(s.genres || []).includes('Anime'))
+    .sort((a, b) => b.premiered.localeCompare(a.premiered))
+    .slice(0, 14);
+  // Western hero trending: all 3 partners merged (TVmaze DC/Marvel/
+  // hits + iTunes/TMDB animated movies), airing first, then a score
+  // from each API's own popularity weight (capped) plus rating.
+  const heroTrending = [...dc, ...marvel, ...hits, ...movies]
+    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
+    .filter((s) => s.image && !(s.genres || []).includes('Anime'))
+    .sort((a, b) =>
+      Number(isAiringNow(b)) - Number(isAiringNow(a)) ||
+      (Math.min(b.weight || 0, 100) + (b.rating || 0) * 2) -
+        (Math.min(a.weight || 0, 100) + (a.rating || 0) * 2))
+    .slice(0, 8);
+  // Popular this season (western): currently Running on TVmaze (active
+  // this season, not ended), truly airing now, or premiered in the last
+  // 3 months — ranked by API popularity weight + rating. Running is
+  // included because between seasons (e.g. Christmas break) nothing may
+  // have a dated next episode or a fresh premiere, and an empty row
+  // would hide itself; ended shows never enter.
+  const seasonStart = new Date(Date.now() - 92 * 86400000).toISOString().slice(0, 10);
+  const popularThisSeason = [...dc, ...marvel, ...hits, ...movies]
+    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
+    .filter((s) => s.image && !(s.genres || []).includes('Anime'))
+    .filter((s) =>
+      isAiringNow(s) ||
+      (s.status === 'Running' && (s.weight || 0) >= 75) ||
+      (s.premiered && s.premiered >= seasonStart && s.premiered <= today))
+    .sort((a, b) =>
+      (Math.min(b.weight || 0, 100) + (b.rating || 0) * 2) -
+      (Math.min(a.weight || 0, 100) + (a.rating || 0) * 2))
+    .slice(0, 14);
   return {
     dc, marvel, hits, topRated, airing, trending, comingSoon, moviesComingSoon, movies,
+    recentWestern, heroTrending, popularThisSeason,
     dcComingSoon: dc.filter(isComingSoon).slice(0, 14),
     marvelComingSoon: marvel.filter(isComingSoon).slice(0, 14),
     dcTopRated: byRating(dc),

@@ -289,6 +289,8 @@ const genreRow = (alias, genre) =>
  * rows are low priority so a visitor's search can jump ahead of them. */
 export async function fetchHomeSections() {
   const year = new Date().getFullYear();
+  const month = new Date().getMonth();
+  const season = month < 3 ? 'WINTER' : month < 6 ? 'SPRING' : month < 9 ? 'SUMMER' : 'FALL';
   // Small chunks only — AniList's degraded API rejects heavier
   // multi-row queries with 400 (complexity). Paced queue + 15-min
   // cache keep the extra requests cheap.
@@ -299,6 +301,7 @@ export async function fetchHomeSections() {
       ${page('topRated', 'sort: SCORE_DESC')}
     }`,
     `query {
+      ${page('popularThisSeason', `season: ${season}, seasonYear: ${year}, sort: POPULARITY_DESC`)}
       ${page('airingNow', 'status: RELEASING, sort: TRENDING_DESC')}
       ${page('comingSoon', 'status: NOT_YET_RELEASED, sort: POPULARITY_DESC')}
     }`,
@@ -478,19 +481,18 @@ export async function fetchAnimeDetails(id) {
 
 export async function fetchTrailerSections() {
   const query = `query {
-    ${page('trending', 'sort: TRENDING_DESC', 30)}
-    ${page('popular', 'sort: POPULARITY_DESC', 30)}
     ${page('upcoming', 'status: NOT_YET_RELEASED, sort: POPULARITY_DESC', 30)}
-    ${page('recent', 'sort: START_DATE_DESC', 30)}
+    ${page('trending', 'sort: TRENDING_DESC', 30)}
+    ${page('airing', 'status: RELEASING, sort: TRENDING_DESC', 30)}
   }`;
   const data = await gql(query);
   const withTrailer = (list) =>
     (list?.media || []).filter((anime) => anime.trailer?.site === 'youtube' && anime.trailer?.id);
   return {
-    trending: withTrailer(data.trending),
-    popular: withTrailer(data.popular),
     upcoming: withTrailer(data.upcoming),
-    recent: withTrailer(data.recent),
+    trending: withTrailer(data.trending),
+    // Airing means AniList says RELEASING and a next episode is dated.
+    airing: withTrailer(data.airing).filter((anime) => anime.nextAiringEpisode),
   };
 }
 

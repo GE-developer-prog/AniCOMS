@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { classNames } from '../utils/format.js';
-import { isAiringNow } from '../services/tvmaze.js';
+import { isAiringNow, westernShowPath } from '../services/tvmaze.js';
 
 const ROTATE_MS = 7000;
 
@@ -27,7 +27,7 @@ export default function WesternHero({ items }) {
 
   return (
     <section
-      className="relative isolate overflow-hidden rounded-[32px] ring-1 ring-white/[0.08]"
+      className="ring-gradient relative isolate overflow-hidden rounded-[32px] shadow-glow-purple"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       aria-label="Featured western animation"
@@ -58,6 +58,8 @@ export default function WesternHero({ items }) {
       ))}
       <div className="absolute inset-0 bg-gradient-to-r from-ink/70 via-ink/20 to-transparent" />
       <div className="absolute inset-0 bg-gradient-to-t from-ink/75 via-transparent to-transparent" />
+      <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-brand-purple/30 blur-3xl" aria-hidden="true" />
+      <div className="pointer-events-none absolute -bottom-32 left-1/3 h-64 w-64 rounded-full bg-brand-blue/20 blur-3xl" aria-hidden="true" />
 
       <div className="relative flex min-h-[430px] flex-col justify-end p-6 sm:min-h-[480px] sm:p-9">
         <div key={show.id} className="max-w-2xl">
@@ -69,7 +71,7 @@ export default function WesternHero({ items }) {
             <img
               src={show.image}
               alt={`${show.title} poster`}
-              className="hidden w-28 shrink-0 rounded-2xl object-cover shadow-glow-purple ring-1 ring-white/20 sm:block lg:w-32"
+              className="hidden w-28 shrink-0 -rotate-2 rounded-2xl object-cover shadow-glow-purple ring-2 ring-white/25 transition duration-500 hover:rotate-0 hover:scale-105 sm:block lg:w-32"
             />
             <div className="min-w-0">
               <h2 className="font-display text-3xl font-black leading-[1.05] text-white drop-shadow-lg sm:text-5xl">
@@ -83,7 +85,7 @@ export default function WesternHero({ items }) {
                   </span>
                 )}
                 {show.year && <span>{show.year}</span>}
-                <span>{isAiringNow(show) ? 'Airing now' : show.status === 'In Development' || (show.nextEpisodeAirdate && (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 21) ? 'Coming soon' : 'Not airing'}</span>
+                <span>{show.status === 'Movie' ? 'Movie' : isAiringNow(show) ? 'Airing now' : show.status === 'In Development' || (show.nextEpisodeAirdate && (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 21) ? 'Coming soon' : 'Not airing'}</span>
                 {show.network && <span>{show.network}</span>}
               </p>
               {show.genres?.length > 0 && (
@@ -107,7 +109,7 @@ export default function WesternHero({ items }) {
           )}
           <div className="mt-6 flex flex-wrap gap-3">
             <Link
-              to={`/western/${show.tvmazeId}`}
+              to={westernShowPath(show)}
               className="bg-brand-gradient btn-shine inline-flex items-center gap-2.5 rounded-full px-6 py-3.5 text-sm font-bold text-white shadow-glow-purple transition hover:scale-[1.03] hover:brightness-110 active:scale-95"
             >
               Explore title <i className="fa-solid fa-arrow-right" aria-hidden="true" />
@@ -120,6 +122,27 @@ export default function WesternHero({ items }) {
             </Link>
           </div>
         </div>
+
+        {slides.length > 1 && (
+          <div className="absolute bottom-9 right-9 hidden gap-2.5 lg:flex" aria-label="Western hero titles">
+            {slides.map((slide, slideIndex) => (
+              <button
+                key={`thumb-${slide.id}`}
+                type="button"
+                aria-label={`Show ${slide.title}`}
+                onClick={() => setIndex(slideIndex)}
+                className={classNames(
+                  'overflow-hidden rounded-xl ring-2 transition duration-300 hover:-translate-y-1',
+                  slideIndex === index
+                    ? 'ring-brand-blue shadow-glow-blue'
+                    : 'opacity-60 ring-white/15 hover:opacity-100',
+                )}
+              >
+                <img src={slide.image} alt="" loading="lazy" className="h-20 w-14 object-cover" />
+              </button>
+            ))}
+          </div>
+        )}
 
         {slides.length > 1 && (
           <div className="mt-8 flex max-w-xl items-center gap-2" aria-label="Western hero progress">

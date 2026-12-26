@@ -65,6 +65,19 @@ export default function App() {
   const [showIntro, setShowIntro] = useState(
     () => !sessionStorage.getItem('anicoms-intro-seen'),
   );
+  // Downloaded app (PWA standalone) = no website footer, app feel only.
+  const [standalone, setStandalone] = useState(
+    () =>
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true,
+  );
+
+  useEffect(() => {
+    const query = window.matchMedia('(display-mode: standalone)');
+    const onChange = (event) => setStandalone(event.matches || window.navigator.standalone === true);
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
 
   const finishIntro = useCallback(() => {
     sessionStorage.setItem('anicoms-intro-seen', '1');
@@ -121,7 +134,7 @@ export default function App() {
           </Routes>
         </Suspense>
       </div>
-      <Footer />
+      {!standalone && <Footer />}
       <FloatingAI />
       <CommandPalette />
     </TrailerProvider>

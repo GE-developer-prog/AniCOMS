@@ -1,9 +1,12 @@
-/* AniCOMS service worker — installable PWA + offline app shell.
-   Strategy: navigations network-first (fresh content, offline fallback to
-   the cached shell), static assets + artwork cache-first. AniList API calls
-   are never cached here — the app handles its own data freshness. */
-const CACHE = 'anicoms-v1';
+/* AniCOMS service worker — installable PWA + offline/bad-network support.
+   Navigations network-first with cached shell fallback, static assets and
+   poster artwork cache-first, partner API GETs stale-while-revalidate so
+   slow or bad internet still shows the last good data instantly while a
+   fresh copy loads behind it. AniList POSTs are handled by the app cache. */
+const CACHE = 'anicoms-v2';
+const API_CACHE = 'anicoms-api-v1';
 const CORE = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
+const API_HOSTS = ['api.tvmaze.com', 'itunes.apple.com', 'api.themoviedb.org', 'api.rss2json.com'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -15,7 +18,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== API_CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -24,7 +27,43 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return; // AniList/YouTube: network only
+
+  // Partner APIs: serve last good copy instantly, refresh behind it.
+  if (API_HOSTS.includes(url.hostname)) {
+    event.respondWith(
+      caches.open(API_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        const network = fetch(request)
+          .then((response) => {
+            if (response.ok) cache.put(request, response.clone());
+            return response;
+          })
+          .catch(() => cached);
+        return cached || network;
+      }),
+    );
+    return;
+  }
+
+  // Poster/artwork images from any host: cache-first.
+  if (request.destination === 'image') {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request).then((response) => {
+            if (response.ok || response.type === 'opaque') {
+              const copy = response.clone();
+              caches.open(CACHE).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          }),
+      ),
+    );
+    return;
+  }
+
+  if (url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(

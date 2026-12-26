@@ -9,7 +9,7 @@ import { classNames } from '../utils/format.js';
 export const NAV_LINKS = [
   { to: '/', label: 'Home', icon: 'fa-solid fa-house' },
   { to: '/explore', label: 'Explore', icon: 'fa-solid fa-compass' },
-  { to: '/movies', label: 'Anime Movies', icon: 'fa-solid fa-clapperboard' },
+  { to: '/movies', label: 'Movies', icon: 'fa-solid fa-clapperboard' },
   { to: '/recommendations', label: 'Recommendations', icon: 'fa-solid fa-wand-magic-sparkles' },
   { to: '/trailers', label: 'Trailers', icon: 'fa-solid fa-play' },
   { to: '/news', label: 'News', icon: 'fa-solid fa-newspaper' },

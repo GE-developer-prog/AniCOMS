@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import NewsCard from '../components/NewsCard.jsx';
 import PageHero from '../components/PageHero.jsx';
 import { fallbackAnime } from '../data/fallbackAnime.js';
@@ -15,7 +16,8 @@ export default function News() {
   const [status, setStatus] = useState('loading');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
-  const [kind, setKind] = useState('anime'); // anime | western
+  const [searchParams] = useSearchParams();
+  const [kind, setKind] = useState(searchParams.get('kind') === 'western' ? 'western' : 'anime'); // anime | western
   const { isOnline } = useOnline();
   const toast = useToast();
 

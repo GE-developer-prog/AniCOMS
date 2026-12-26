@@ -17,6 +17,7 @@ const isAndroid = () => /android/i.test(navigator.userAgent);
 export default function InstallApp({ className = '' }) {
   const [promptEvent, setPromptEvent] = useState(null);
   const [showHelp, setShowHelp] = useState(false);
+  const [justDownloaded, setJustDownloaded] = useState(false);
   const toast = useToast();
   const ios = typeof navigator !== 'undefined' && isIOS();
   const android = typeof navigator !== 'undefined' && isAndroid();
@@ -29,6 +30,8 @@ export default function InstallApp({ className = '' }) {
     };
     const onInstalled = () => {
       setPromptEvent(null);
+      setJustDownloaded(true);
+      setShowHelp(false);
       toast.success('AniCOMS downloaded', 'Find it on your home screen — it works offline too.');
     };
     window.addEventListener('beforeinstallprompt', onPrompt);
@@ -39,7 +42,9 @@ export default function InstallApp({ className = '' }) {
     };
   }, [toast]);
 
-  if (standalone) return null; // already installed — no button needed
+  // Already downloaded (Android install or iPhone Add to Home Screen):
+  // no Download button inside the app, ever.
+  if (standalone || justDownloaded) return null;
 
   return (
     <>

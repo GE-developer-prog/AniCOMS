@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import AnimeRow from '../components/AnimeRow.jsx';
+import WesternRow from '../components/WesternRow.jsx';
+import WesternHero from '../components/WesternHero.jsx';
 import PageHero from '../components/PageHero.jsx';
 import { animeTitle } from '../utils/format.js';
 import { FilterPanel } from '../components/SearchAndFilters.jsx';
 import { ErrorState, SectionHeading, SkeletonRow } from '../components/States.jsx';
 import { fetchMovieSections } from '../services/anilist.js';
+import { fetchWesternSections } from '../services/tvmaze.js';
+import useAutoRefresh from '../hooks/useAutoRefresh.js';
 import { fallbackAnime } from '../data/fallbackAnime.js';
 import { useOnline, useToast } from '../context/AppProviders.jsx';
 import { useReveal } from '../hooks/useReveal.js';
@@ -20,6 +24,7 @@ const SECTIONS = [
 export default function AnimeMovies() {
   const [filters, setFilters] = useState({ genre: '', sort: 'popularity' });
   const [sections, setSections] = useState(null);
+  const [western, setWestern] = useState(null);
   const [status, setStatus] = useState('loading');
   const { isOnline } = useOnline();
   const toast = useToast();
@@ -47,6 +52,20 @@ export default function AnimeMovies() {
     load();
   }, [load]);
 
+  const loadWestern = useCallback(async () => {
+    try {
+      setWestern(await fetchWesternSections());
+    } catch {
+      // Keep the last good western movie block on screen.
+    }
+  }, []);
+
+  useEffect(() => {
+    loadWestern();
+  }, [loadWestern]);
+
+  useAutoRefresh(loadWestern);
+
   useEffect(() => {
     if (isOnline && status === 'offline') load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -59,8 +78,8 @@ export default function AnimeMovies() {
       <div className="mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-10">
         <SectionHeading
           eyebrow="Movie night"
-          title="Anime Movies"
-          description="Anime films only — never mixed with live-action catalogue results. Filter by genre and sort every row at once."
+          title="Movies"
+          description="Anime movies first, then western, DC and Marvel animated movies from the 3 partner APIs — animation only, never live action. Filter anime rows by genre."
         />
         {sections?.popular?.length > 0 && (
           <div className="mb-7">
@@ -113,6 +132,39 @@ export default function AnimeMovies() {
           SECTIONS.map(([key, title, description]) => (
             <AnimeRow key={key} title={title} description={description} items={sections[key]} />
           ))}
+        {western && (
+          <>
+            <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10" aria-label="Western movie spotlight">
+              <SectionHeading
+                eyebrow="Western spotlight"
+                title="Western, DC & Marvel Movies"
+                description="Animated movies trending across TVmaze, iTunes and TMDB — animation only, never live action"
+              />
+              <div className="mt-6">
+                <WesternHero items={(western.movies || []).length ? western.movies : western.heroTrending} />
+              </div>
+            </section>
+            <WesternRow
+              eyebrow="DC · Marvel · Western"
+              title="Trending Western, DC & Marvel Movies"
+              description="Animated movies from the iTunes and TMDB partners, with TVmaze series data behind the page"
+              items={western.movies}
+              ranked
+            />
+            <WesternRow
+              eyebrow="Just dropped"
+              title="Recent Western, DC & Marvel Releases"
+              description="Newest real premiere and release dates from the 3 partner APIs"
+              items={western.recentWestern}
+            />
+            <WesternRow
+              eyebrow="On the way"
+              title="Coming Soon — Animated Movies"
+              description="Upcoming animated movies with real future release dates"
+              items={western.moviesComingSoon}
+            />
+          </>
+        )}
       </div>
     </main>
   );

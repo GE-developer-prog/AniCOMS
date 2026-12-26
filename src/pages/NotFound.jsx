@@ -152,7 +152,7 @@ export default function NotFound() {
           <div className="mt-3.5 flex flex-wrap justify-center gap-2">
             {[
               ['/explore', 'Explore'],
-              ['/movies', 'Anime Movies'],
+              ['/movies', 'Movies'],
               ['/recommendations', 'Recommendations'],
               ['/trailers', 'Trailers'],
               ['/my-list', 'My List'],

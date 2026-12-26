@@ -3,8 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LogoMark } from './Logo.jsx';
 import { PosterArt } from './AnimeCard.jsx';
 import { useAlert, useOnline, useTheme, useToast, useWatchlist } from '../context/AppProviders.jsx';
-import { fetchByGenres, fetchAnimeDetails, searchAnime, ANIME_GENRES } from '../services/anilist.js';
-import { searchWestern, westernShowPath } from '../services/tvmaze.js';
+import { fetchByGenres, fetchAnimeDetails, fetchRecommendationPool, searchAnime, ANIME_GENRES, ANIME_TAGS } from '../services/anilist.js';
+import { fetchWesternSections, searchWestern, westernShowPath } from '../services/tvmaze.js';
 import { fallbackAnime } from '../data/fallbackAnime.js';
 import { animeTitle, classNames, scoreLabel } from '../utils/format.js';
 
@@ -19,6 +19,9 @@ import { animeTitle, classNames, scoreLabel } from '../utils/format.js';
 const QUICK_PROMPTS = [
   'What is AniCOMS?',
   'Recommend action anime',
+  'Anime like Naruto',
+  'Give me 10 sad romance anime',
+  'Western like Arcane',
   'How does My List work?',
   'Where can I watch legally?',
   'Take me to trailers',
@@ -28,13 +31,48 @@ const QUICK_PROMPTS = [
 const PAGE_HELP = [
   [/^\/$/, 'You are on Home — the cinematic hero rotates trending anime, and every row below (Trending, Top-Rated, Hidden Gems, genre rows…) scrolls sideways. Tap any poster for full details.'],
   [/^\/explore/, 'You are on Explore — search by title, then filter by genre, format, year and season. Sorting and Load More all query AniList live.'],
-  [/^\/movies/, 'You are on Anime Movies — only anime films live here: popular, highest-rated, recent, classics and recommendations.'],
+  [/^\/movies/, 'You are on Movies — anime movies first with their hero and rows, then western, DC and Marvel animated movies with their own hero, trending, recent and coming soon rows from the 3 partner APIs.'],
   [/^\/recommendations/, 'You are on Recommendations — answer 7 quick questions and AniCOMS scores real anime against your taste with a compatibility percentage and reasons.'],
-  [/^\/trailers/, 'You are on Trailers — official YouTube trailers for trending, popular and upcoming anime. Tap a card to play it here.'],
+  [/^\/trailers/, 'You are on Trailers — upcoming, trending and airing anime trailers, then a separate western hero with trending, upcoming and airing western, DC and Marvel trailers. Tap a card to play it here.'],
+  [/^\/western/, 'You are on Western Animation — DC, Marvel and western hits from TVmaze, iTunes and TMDB, with trending, airing, coming soon, top rated and animated movies.'],
   [/^\/my-list/, 'You are on My List — everything you bookmarked, saved only in this browser. It survives refreshes, no account needed.'],
   [/^\/platforms/, 'You are on Platforms — the directory of legal places to watch anime, with streaming and offline-viewing info for each.'],
   [/^\/anime\//, 'You are on an anime details page — trailer, characters, related titles, similar recommendations, plus verified Where to Watch / Download sections.'],
 ];
+
+const TRAIT_WORDS = [
+  [/sad|emotional|cry|tear/, 'Drama'], [/funny|comedy|laugh/, 'Comedy'],
+  [/scary|horror|creepy/, 'Horror'], [/romantic|romance|love/, 'Romance'],
+  [/magic|wizard|witch/, 'Fantasy'], [/robot|mecha|gundam/, 'Mecha'],
+  [/fight|battle|action/, 'Action'], [/adventure|journey/, 'Adventure'],
+  [/mystery|detective/, 'Mystery'], [/sport|football|basketball/, 'Sports'],
+  [/music|singing|band/, 'Music'], [/psychological|mind game/, 'Psychological'],
+  [/thriller|suspense/, 'Thriller'], [/supernatural|ghost|spirit/, 'Supernatural'],
+  [/sci-fi|science fiction|future/, 'Sci-Fi'], [/slice of life|cosy|cozy|calm/, 'Slice of Life'],
+  [/isekai|another world|reincarnat/, 'Isekai'], [/school|student/, 'School'],
+  [/vampire/, 'Vampire'], [/demon/, 'Demons'], [/samurai|sword/, 'Samurai'],
+  [/space|alien|galaxy/, 'Space'], [/super ?power|superhero/, 'Super Power'],
+  [/martial art|kung fu/, 'Martial Arts'], [/historical|history/, 'Historical'],
+  [/military|war/, 'Military'], [/game|gaming/, 'Game'], [/shounen|shonen/, 'Shounen'],
+  [/seinen/, 'Seinen'], [/shoujo|shojo/, 'Shoujo'],
+];
+
+function parseCount(lower, fallback = 5) {
+  const words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20 };
+  const digit = lower.match(/\b(\d{1,2})\b/);
+  if (digit) return Math.min(20, Math.max(1, Number(digit[1])));
+  const word = Object.keys(words).find((w) => new RegExp(`\\b${w}\\b`).test(lower));
+  return word ? words[word] : fallback;
+}
+
+function parseTraits(lower) {
+  const traits = new Set();
+  [...ANIME_GENRES, ...ANIME_TAGS].forEach((name) => {
+    if (lower.includes(name.toLowerCase())) traits.add(name);
+  });
+  TRAIT_WORDS.forEach(([pattern, name]) => { if (pattern.test(lower)) traits.add(name); });
+  return [...traits];
+}
 
 let messageId = 0;
 const makeMessage = (role, text, extra = {}) => ({ id: ++messageId, role, text, ...extra });
@@ -59,6 +97,7 @@ export default function FloatingAI() {
   const { theme, setTheme } = useTheme();
   const toast = useToast();
   const scrollRef = useRef(null);
+  const lastRecRef = useRef(null);
   const inputRef = useRef(null);
 
   // One gentle proactive bubble per session.
@@ -108,11 +147,50 @@ export default function FloatingAI() {
       const lower = text.toLowerCase();
       const has = (...words) => words.some((word) => lower.includes(word));
 
+      const countWanted = parseCount(lower);
+      const copyFor = (kind, titles) =>
+        `AniCOMS recommendation:\n\n${kind}:\n${titles.map((title, i) => `${i + 1}. ${title}`).join('\n')}`;
+      const sendAnimePicks = (pool, intro) => {
+        const picks = pool.slice(0, countWanted);
+        lastRecRef.current = { kind: 'anime', pool, shown: picks.length };
+        return reply(`${intro}\n\n${picks.map((a, i) => `${i + 1}. ${animeTitle(a)}${a.seasonYear ? ` (${a.seasonYear})` : ''}`).join('\n')}\n\nSay “more” for more, or tell me how many you want.`, {
+          animeList: picks.slice(0, 6),
+          copyText: copyFor('Anime', picks.map((a) => `${animeTitle(a)}${a.seasonYear ? ` (${a.seasonYear})` : ''}`)),
+        });
+      };
+      const sendWesternPicks = (pool, intro) => {
+        const picks = pool.slice(0, countWanted);
+        lastRecRef.current = { kind: 'western', pool, shown: picks.length };
+        return reply(`${intro}\n\n${picks.map((s, i) => `${i + 1}. ${s.title}${s.year ? ` (${s.year})` : ''}`).join('\n')}\n\nSay “more” for more, or tell me how many you want.`, {
+          actions: picks.slice(0, 4).map((s) => ({ label: s.title, to: westernShowPath(s) })),
+          copyText: copyFor('Western animation (DC, Marvel & more)', picks.map((s) => `${s.title}${s.year ? ` (${s.year})` : ''}`)),
+        });
+      };
+
+      // "More" / "give me 10 more" — next batch of the last recommendation
+      if (/^(more|more recommendation|more recommendations|give me more|another|next)\b/.test(lower) && lastRecRef.current) {
+        const last = lastRecRef.current;
+        const nextCount = parseCount(lower, 5);
+        const picks = last.pool.slice(last.shown, last.shown + nextCount);
+        if (!picks.length) return reply('That is everything I found for that request. Describe something new, or name another title you like.');
+        last.shown += picks.length;
+        if (last.kind === 'anime') {
+          return reply(`More for you:\n\n${picks.map((a, i) => `${i + 1}. ${animeTitle(a)}${a.seasonYear ? ` (${a.seasonYear})` : ''}`).join('\n')}\n\nSay “more” again anytime.`, {
+            animeList: picks.slice(0, 6),
+            copyText: copyFor('Anime', picks.map((a) => `${animeTitle(a)}${a.seasonYear ? ` (${a.seasonYear})` : ''}`)),
+          });
+        }
+        return reply(`More for you:\n\n${picks.map((s, i) => `${i + 1}. ${s.title}${s.year ? ` (${s.year})` : ''}`).join('\n')}\n\nSay “more” again anytime.`, {
+          actions: picks.slice(0, 4).map((s) => ({ label: s.title, to: westernShowPath(s) })),
+          copyText: copyFor('Western animation (DC, Marvel & more)', picks.map((s) => `${s.title}${s.year ? ` (${s.year})` : ''}`)),
+        });
+      }
+
       // Navigation commands
       const destinations = [
         [['home', 'homepage'], '/', 'Home'],
         [['explore', 'browse', 'discover page'], '/explore', 'Explore'],
-        [['movie'], '/movies', 'Anime Movies'],
+        [['movie'], '/movies', 'Movies'],
         [['quiz', 'recommendation page'], '/recommendations', 'Recommendations'],
         [['trailer'], '/trailers', 'Trailers'],
         [['my list', 'watchlist page'], '/my-list', 'My List'],
@@ -151,7 +229,7 @@ export default function FloatingAI() {
       // About the app
       if (has('what is anicoms', 'about this', 'what does this app', 'what can you do', 'features', 'help')) {
         return reply(
-          'AniCOMS is a premium anime discovery app — no account, no sign-up, no backend. Here is what you can do:\n\n• Home: trending, popular, top-rated, hidden gems and genre rows\n• Explore: search + filter the full AniList catalogue\n• Anime Movies: films only, from classics to new releases\n• Recommendations: a 7-question quiz that scores anime against your taste\n• Trailers: official YouTube trailers, playable in-app\n• My List: your watchlist, saved in this browser\n• Platforms: legal places to watch, with offline-viewing info\n\nAsk me to recommend something, or tap a shortcut below.',
+          'AniCOMS is a premium anime discovery app — no account, no sign-up, no backend. Here is what you can do:\n\n• Home: trending, popular, top-rated, hidden gems and genre rows\n• Explore: search + filter the full AniList catalogue\n• Movies: anime movies plus western, DC and Marvel animated movies, each with their own hero\n• Western: DC, Marvel and western animation from the 3 partner APIs\n• Recommendations: a 7-question quiz that scores anime and western against your taste, with Copy recommendation\n• Trailers: upcoming, trending and airing anime and western trailers, playable in-app\n• My List: your watchlist, saved in this browser\n• Platforms: legal places to watch, with offline-viewing info\n\nAsk me to recommend something, or tap a shortcut below.',
           {
             actions: [
               { label: 'Take the quiz', to: '/recommendations' },
@@ -238,53 +316,79 @@ export default function FloatingAI() {
         }
       }
 
-      // Western cartoon recommendation via TVmaze+iTunes+TMDB partners
-      if (has('cartoon', 'western') && has('recommend', 'suggest', 'show', 'find', 'best')) {
-        const term = text.replace(/.*(?:recommend|suggest|show|find)\s+(?:me\s+)?(?:a\s+)?/i, '').replace(/\b(cartoon|western animation|western)\b/gi, '').trim() || 'animated';
-        const shows = isOnline ? await searchWestern(term).catch(() => []) : [];
-        if (shows.length) {
-          return reply(`Western animation picks for you: ${shows.slice(0, 4).map((s) => s.title).join(', ')}.`, {
-            actions: shows.slice(0, 3).map((s) => ({ label: s.title, to: westernShowPath(s) })),
-          });
-        }
-        return reply('I could not fetch western animation right now — try again in a moment.', { actions: [{ label: 'Open Western', to: '/western' }] });
-      }
+      // Description / like-this recommendations, anime + western.
+      // "I want anime that have demons and school", "western like Arcane",
+      // "give me 10 sad romance anime" — traits are matched against the
+      // real genres/tags the APIs list, never invented.
+      const wantsRec = has('recommend', 'suggest', 'i want', 'i need', 'give me', 'show me', 'find me', 'like', 'similar', 'that have', 'that has', 'with');
+      const traits = parseTraits(lower);
+      const likeMatch = text.match(/(?:like|similar to)\s+(.+?)(?:\s+(?:anime|cartoon))?$/i);
+      const isWesternAsk = has('western', 'cartoon', 'dc', 'marvel');
 
-      // "I need an anime like Naruto" — AniList recommendations for that title
-      const likeMatch = text.match(/(?:like|similar to)\s+(.+?)(?:\s+anime)?$/i);
-      if (likeMatch && has('anime', 'recommend', 'need', 'want', 'like', 'similar')) {
+      if (wantsRec && likeMatch && !isWesternAsk) {
         const title = likeMatch[1].replace(/[?.!]+$/, '').trim();
         const found = isOnline ? await searchAnime(title, 3).catch(() => []) : [];
         if (found.length) {
           const details = await fetchAnimeDetails(found[0].id).catch(() => null);
           const similar = (details?.recommendations?.nodes || [])
-            .map((n) => n.mediaRecommendation).filter(Boolean).slice(0, 4);
+            .map((n) => n.mediaRecommendation).filter(Boolean);
           if (similar.length) {
-            return reply(`If you loved ${animeTitle(found[0])}, try these — AniList fans recommend them:`, {
-              animeList: similar,
-              actions: [{ label: `Open ${animeTitle(found[0])}`, to: `/anime/${found[0].id}` }],
-            });
+            return sendAnimePicks(similar, `If you loved ${animeTitle(found[0])}, AniList fans recommend these:`);
           }
         }
         return reply(`I could not find recommendations for “${title}” right now. Try the exact title, e.g. “anime like Naruto”.`);
       }
 
-      // Genre recommendation (live)
-      const genreMatch = ANIME_GENRES.find((g) => lower.includes(g.toLowerCase()));
-      if (genreMatch && has('recommend', 'show', 'find', 'best', 'top', 'anime')) {
-        const live = isOnline ? await fetchByGenres([genreMatch], 6).catch(() => []) : [];
-        const results = live.length
-          ? live
-          : fallbackAnime.filter((anime) => anime.genres.includes(genreMatch));
-        if (!results.length) return reply(`I could not fetch ${genreMatch} anime right now — AniList may be busy. Try again in a moment.`);
-        return reply(
-          live.length
-            ? `Here are top-rated ${genreMatch} picks for you. Tap one for details and its trailer:`
-            : `Live data is unreachable right now, so here are ${genreMatch} picks from the built-in catalogue:`,
-          {
-          animeList: results.slice(0, 4),
-          actions: [{ label: `Explore all ${genreMatch}`, to: `/explore?genre=${encodeURIComponent(genreMatch)}` }],
-        });
+      if (wantsRec && (isWesternAsk || (likeMatch && has('cartoon', 'western')))) {
+        const sections = isOnline ? await fetchWesternSections().catch(() => null) : null;
+        let pool = sections
+          ? [...(sections.heroTrending || []), ...(sections.trending || []), ...(sections.topRated || []), ...(sections.movies || []), ...(sections.dc || []), ...(sections.marvel || []), ...(sections.hits || [])]
+          : [];
+        pool = pool.filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i);
+        if (likeMatch) {
+          const title = likeMatch[1].replace(/[?.!]+$/, '').trim();
+          const found = isOnline ? await searchWestern(title).catch(() => []) : [];
+          const base = found[0];
+          if (base) {
+            const baseGenres = (base.genres || []).map((g) => g.toLowerCase());
+            pool = pool
+              .filter((s) => s.id !== base.id)
+              .map((s) => ({ s, score: (s.genres || []).filter((g) => baseGenres.includes(g.toLowerCase())).length * 10 + (s.rating || 0) }))
+              .filter((e) => e.score > 0)
+              .sort((a, b) => b.score - a.score)
+              .map((e) => e.s);
+            if (pool.length) return sendWesternPicks(pool, `Western animation like ${base.title}, matched on its real genres (${(base.genres || []).join(', ')}) from the 3 partner APIs:`);
+          }
+        }
+        if (traits.length) {
+          const wanted = traits.map((x) => x.toLowerCase());
+          const scored = pool
+            .map((s) => ({ s, score: (s.genres || []).filter((g) => wanted.includes(g.toLowerCase())).length * 10 + (s.rating || 0) }))
+            .filter((e) => e.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .map((e) => e.s);
+          if (scored.length) return sendWesternPicks(scored, `Western, DC and Marvel picks with ${traits.join(' + ')}, matched from TVmaze, iTunes and TMDB data:`);
+        }
+        if (pool.length) return sendWesternPicks(pool, 'Trending western, DC and Marvel animation from the 3 partner APIs:');
+        return reply('I could not fetch western animation right now — try again in a moment.', { actions: [{ label: 'Open Western', to: '/western' }] });
+      }
+
+      if (wantsRec && traits.length && has('anime', 'recommend', 'suggest', 'want', 'need', 'give', 'show', 'find')) {
+        const pool = isOnline ? await fetchRecommendationPool().catch(() => []) : [];
+        const source = pool.length ? pool : fallbackAnime;
+        const scored = source
+          .map((a) => {
+            const names = [...(a.genres || []), ...(a.tags || []).map((tag) => tag.name)];
+            const hits = traits.filter((trait) => names.includes(trait)).length;
+            return { a, hits, score: hits * 20 + (a.averageScore || 0) / 10 };
+          })
+          .filter((e) => e.hits > 0)
+          .sort((x, y) => y.score - x.score)
+          .map((e) => e.a);
+        if (scored.length) {
+          return sendAnimePicks(scored, `Anime with ${traits.join(' + ')}, matched against AniList genres and tags${pool.length ? '' : ' (offline catalogue right now)'}:`);
+        }
+        return reply(`I could not find anime matching ${traits.join(' + ')} right now. Try fewer traits, e.g. “sad romance anime”.`);
       }
 
       // Title search (live)
@@ -322,12 +426,12 @@ export default function FloatingAI() {
         return reply('AniCOMS was developed & designed by GE. developer — the credit link is in the footer. The app itself is frontend-only: React, Vite and Tailwind CSS v4, powered by the AniList API.');
       }
       if (has('trailer')) {
-        return reply('The Trailers page collects official YouTube trailers for trending, popular and upcoming anime — tap any card to play it without leaving AniCOMS.', {
+        return reply('The Trailers page collects upcoming, trending and airing anime trailers, plus a separate western hero with trending, upcoming and airing western, DC and Marvel trailers — tap any card to play it without leaving AniCOMS.', {
           actions: [{ label: 'Watch trailers', to: '/trailers' }],
         });
       }
       if (has('movie', 'film')) {
-        return reply('The Anime Movies page is films only — popular, highest-rated, recent releases, classics and recommendations, all filterable by genre.', {
+        return reply('The Movies page is anime movies first, then western, DC and Marvel animated movies with their own hero — trending, recent and coming soon, animation only.', {
           actions: [{ label: 'Browse movies', to: '/movies' }],
         });
       }
@@ -496,6 +600,23 @@ export default function FloatingAI() {
                       </li>
                     ))}
                   </ul>
+                )}
+
+                {message.copyText && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(message.copyText);
+                        toast.success('Recommendation copied', 'Paste it anywhere to share your AniCOMS picks.');
+                      } catch {
+                        toast.error('Copy failed', 'Your browser blocked clipboard access.');
+                      }
+                    }}
+                    className="mt-3 inline-flex items-center gap-2 rounded-full border border-brand-purple/50 bg-brand-purple/10 px-3 py-1.5 text-xs font-bold text-brand-purple transition hover:bg-brand-purple hover:text-white"
+                  >
+                    <i className="fa-solid fa-copy" aria-hidden="true" /> Copy recommendation
+                  </button>
                 )}
 
                 {message.actions?.length > 0 && (

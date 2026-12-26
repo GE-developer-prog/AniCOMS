@@ -1,27 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import WesternCard from '../components/WesternCard.jsx';
+import WesternRow from '../components/WesternRow.jsx';
 import WesternHero from '../components/WesternHero.jsx';
 import { shareUrl } from '../utils/share.js';
 import { SearchBar } from '../components/SearchAndFilters.jsx';
 import { EmptyState, ErrorState, SectionHeading, SkeletonRow } from '../components/States.jsx';
-import { fetchNextEpisode, fetchWesternCast, fetchWesternSections, searchWestern } from '../services/tvmaze.js';
+import { fetchNextEpisode, fetchWesternCast, fetchWesternSections, isAiringNow, searchWestern } from '../services/tvmaze.js';
 import { useOnline, useToast, useWatchlist } from '../context/AppProviders.jsx';
 import { useReveal } from '../hooks/useReveal.js';
 import useAutoRefresh from '../hooks/useAutoRefresh.js';
-
-function WesternRow({ eyebrow, title, description, items, ranked, onOpen }) {
-  if (!items?.length) return null;
-  return (
-    <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10">
-      <SectionHeading eyebrow={eyebrow} title={title} description={description} />
-      <div className="scrollbar-none -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
-        {items.map((show, index) => (
-          <WesternCard key={show.id} show={show} rank={ranked ? index + 1 : null} />
-        ))}
-      </div>
-    </section>
-  );
-}
 
 export function WesternDetail({ show, onClose }) {
   const [next, setNext] = useState(null);
@@ -200,7 +188,11 @@ export default function Western() {
   const [results, setResults] = useState(null);
   const [selected, setSelected] = useState(null);
   const [universe, setUniverse] = useState('all'); // all | dc | marvel | hits | airing | top
-  const [genre, setGenre] = useState('');
+  const [searchParams] = useSearchParams();
+  const [genre, setGenre] = useState(() => searchParams.get('genre') || '');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [yearFilter, setYearFilter] = useState('any');
+  const [sortBy, setSortBy] = useState('popular');
   const { isOnline } = useOnline();
   const toast = useToast();
 
@@ -317,6 +309,71 @@ export default function Western() {
           </div>
         </div>
       )}
+
+      {sections && !results && (() => {
+        const pool = [...(sections.dc || []), ...(sections.marvel || []), ...(sections.hits || []), ...(sections.movies || [])]
+          .filter((show, index, arr) => arr.findIndex((x) => x.id === show.id) === index);
+        const years = [...new Set(pool.map((s) => s.year).filter(Boolean))].sort((a, b) => b - a);
+        const filtered = pool
+          .filter((s) => !genre || s.genres?.includes(genre))
+          .filter((s) => {
+            if (statusFilter === 'airing') return isAiringNow(s);
+            if (statusFilter === 'not-airing') return s.status !== 'Movie' && !isAiringNow(s);
+            if (statusFilter === 'coming') return s.status === 'In Development' || (s.premiered && s.premiered > new Date().toISOString().slice(0, 10));
+            if (statusFilter === 'movie') return s.status === 'Movie';
+            return true;
+          })
+          .filter((s) => yearFilter === 'any' || String(s.year) === yearFilter)
+          .sort((a, b) => {
+            if (sortBy === 'rating') return (b.rating || 0) - (a.rating || 0);
+            if (sortBy === 'newest') return String(b.premiered || '').localeCompare(String(a.premiered || ''));
+            if (sortBy === 'oldest') return String(a.premiered || '9999').localeCompare(String(b.premiered || '9999'));
+            return (b.weight || 0) - (a.weight || 0);
+          });
+        const selectClass = 'w-full rounded-2xl border border-white/10 bg-card px-4 py-3 text-sm font-bold outline-none focus:border-transparent';
+        return (
+          <>
+            <div className="mx-auto w-full max-w-[1440px] px-4 pt-5 sm:px-6 lg:px-10">
+              <div className="glass grid grid-cols-2 gap-4 rounded-[26px] p-5 lg:grid-cols-3">
+                <label className="block">
+                  <span className="text-[11px] font-black uppercase tracking-[0.24em] text-muted">Status</span>
+                  <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={`${selectClass} mt-2`}>
+                    <option value="all">All statuses</option>
+                    <option value="airing">Airing now</option>
+                    <option value="not-airing">Not airing</option>
+                    <option value="coming">Coming soon</option>
+                    <option value="movie">Animated films</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-[11px] font-black uppercase tracking-[0.24em] text-muted">Release year</span>
+                  <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className={`${selectClass} mt-2`}>
+                    <option value="any">Any year</option>
+                    {years.map((year) => <option key={year} value={year}>{year}</option>)}
+                  </select>
+                </label>
+                <label className="block col-span-2 lg:col-span-1">
+                  <span className="text-[11px] font-black uppercase tracking-[0.24em] text-muted">Sort by</span>
+                  <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className={`${selectClass} mt-2`}>
+                    <option value="popular">Most popular</option>
+                    <option value="rating">Highest rated</option>
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            {(statusFilter !== 'all' || yearFilter !== 'any') && (
+              <WesternRow
+                eyebrow="Filtered"
+                title="Western Animation — Filtered"
+                description={`${filtered.length} titles match — status, year and genre exactly as the APIs list them`}
+                items={filtered}
+              />
+            )}
+          </>
+        );
+      })()}
 
       {genre && sections && !results && (
         <WesternRow

@@ -43,9 +43,26 @@ function readStorage(key, fallback) {
   }
 }
 
+let persistRequested = false;
+
+/** Ask the browser to mark AniCOMS storage as persistent, so the
+ * phone does not auto-delete My List when storage runs low.
+ * (Manual "clear site data" and uninstall still erase it — only a
+ * server account could survive those, and AniCOMS has no backend.) */
+function requestPersistentStorage() {
+  if (persistRequested) return;
+  persistRequested = true;
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+  } catch {
+    // Unsupported browser: storage stays best-effort.
+  }
+}
+
 function writeStorage(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    if (key === STORAGE_KEYS.watchlist) requestPersistentStorage();
   } catch {
     // Private mode / storage full: the app keeps working in-memory.
   }

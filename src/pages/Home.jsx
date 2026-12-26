@@ -11,11 +11,17 @@ import useAutoRefresh from '../hooks/useAutoRefresh.js';
 import NewsCard from '../components/NewsCard.jsx';
 import { SectionHeading } from '../components/States.jsx';
 import { fetchAnimeNews } from '../services/news.js';
+import WesternRow from '../components/WesternRow.jsx';
+import AnimatedFilmsRow from '../components/AnimatedFilmsRow.jsx';
+import HighestRatedRow from '../components/HighestRatedRow.jsx';
+import WesternHero from '../components/WesternHero.jsx';
+import { fetchWesternSections } from '../services/tvmaze.js';
 
 const ROWS = [
   ['trending', 'Trending Anime', 'On fire right now', true],
+  ['popularThisSeason', 'This Season — Anime', 'The most popular anime airing this season on AniList — season and year update automatically', true],
   ['popular', 'Popular Anime', 'Most watched of all time', true],
-  ['topRated', 'Top-Rated Anime', 'The highest scores on AniList', true],
+  ['topRated', 'Highest Rated of All Time — Anime', 'The chart toppers, ranked by fan score on AniList', true],
   ['movies', 'Popular Anime Movies', 'Big-screen anime essentials'],
   ['series', 'Popular Anime Series', 'Series everyone is talking about'],
   ['airingNow', 'Airing Now', 'New episodes dropping this season'],
@@ -84,6 +90,8 @@ export default function Home() {
   const [recommended, setRecommended] = useState([]);
   const [offlinePreview, setOfflinePreview] = useState(false);
   const [news, setNews] = useState([]);
+  const [western, setWestern] = useState(null);
+  const [westernNews, setWesternNews] = useState([]);
   const { favouriteGenres, quizPreferences } = useWatchlist();
   const { isOnline } = useOnline();
   const toast = useToast();
@@ -119,10 +127,34 @@ export default function Home() {
   // New anime/trailers/ratings appear automatically — no backend, no redeploy.
   useAutoRefresh(load);
 
+  // Western rows load separately so they never block the anime home.
+  // Hero stays anime-only; DC/Marvel/western appear as rows below.
+  const loadWestern = useCallback(async () => {
+    // Retry once on failure and keep the last good western block on
+    // screen instead of blanking it when a refresh hits a rate limit.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        setWestern(await fetchWesternSections());
+        return;
+      } catch {
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    loadWestern();
+  }, [loadWestern]);
+
+  useAutoRefresh(loadWestern);
+
   useEffect(() => {
     fetchAnimeNews(3)
       .then(setNews)
       .catch(() => setNews([]));
+    fetchAnimeNews(3, 'western')
+      .then(setWesternNews)
+      .catch(() => setWesternNews([]));
   }, []);
 
   // Refresh live data the moment the connection returns.
@@ -192,39 +224,15 @@ export default function Home() {
         }
       />
 
-      {ROWS.slice(1, 4).map(([key, title, description, ranked]) => (
+      {ROWS.slice(1, 5).map(([key, title, description, ranked]) => (
         <AnimeRow key={key} title={title} description={description} items={sections[key]} ranked={ranked} />
       ))}
 
-      {news.length > 0 && (
-        <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10">
-          <SectionHeading
-            eyebrow="Live from Anime News Network"
-            title="Latest Anime News"
-            description="Announcements, trailers and release dates as they break"
-            action={
-              <Link to="/news" className="mr-1 shrink-0 text-sm font-semibold text-brand-blue hover:text-brand-purple">
-                All news <i className="fa-solid fa-arrow-right text-[11px]" aria-hidden="true" />
-              </Link>
-            }
-          />
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {news.map((item) => (
-              <div key={item.link} data-reveal>
-                <NewsCard item={item} />
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <QuizBanner />
-
       <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10">
         <SectionHeading
-          eyebrow="Browse by mood"
-          title="Explore Genres"
-          description="Jump straight into a genre — filters open ready in Explore"
+          eyebrow="Anime genres"
+          title="Explore Anime Genres"
+          description="Action, Adventure-style moods, Isekai, Shounen and more — tap one and Explore opens filtered to anime that have it"
         />
         <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
           {[
@@ -235,11 +243,15 @@ export default function Home() {
             ['Slice of Life', 'Cosy & Calm', 'text-amber-300'],
             ['Psychological', 'Mind Games', 'text-violet-300'],
             ['Comedy', 'Good Vibes', 'text-lime-300'],
+            ['Adventure', 'Grand Journey', 'text-amber-300'],
+            ['Isekai', 'Another World', 'text-cyan-300'],
+            ['Shounen', 'Never Give Up', 'text-red-300'],
+            ['Drama', 'Feel Everything', 'text-indigo-300'],
             ['Thriller', 'Edge of Seat', 'text-purple-300'],
           ].map(([genre, mood, moodClass]) => {
             const art = Object.values(sections || {})
               .flat()
-              .find((item) => item?.genres?.includes(genre) && (item.bannerImage || item.coverImage?.extraLarge));
+              .find((item) => (item?.genres?.includes(genre) || item?.tags?.some((tag) => tag.name === genre)) && (item.bannerImage || item.coverImage?.extraLarge));
             return (
               <Link
                 key={genre}
@@ -248,6 +260,11 @@ export default function Home() {
                 className="group relative block overflow-hidden rounded-[26px] ring-1 ring-white/[0.08] transition duration-500 hover:-translate-y-1.5 hover:shadow-glow-purple hover:ring-brand-purple/60"
               >
                 <div className="relative aspect-[16/10] bg-card">
+                  {!art && (
+                    <span className="bg-brand-gradient absolute inset-0 grid place-items-center opacity-40">
+                      <i className="fa-solid fa-clapperboard text-4xl text-white/80" aria-hidden="true" />
+                    </span>
+                  )}
                   {art && (
                     <img
                       src={art.bannerImage || art.coverImage.extraLarge}
@@ -271,7 +288,168 @@ export default function Home() {
         </div>
       </section>
 
-      {ROWS.slice(4).map(([key, title, description]) => (
+
+      {western && (
+        <>
+          <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10" aria-label="Western animation spotlight">
+            <SectionHeading
+              eyebrow="Western spotlight"
+              title="DC, Marvel & Western Animation"
+              description="Trending across all 3 partner APIs — TVmaze DC, Marvel and western series plus iTunes and TMDB animated movies, airing shows first"
+              action={
+                <Link to="/western" className="mr-1 shrink-0 text-sm font-semibold text-brand-blue hover:text-brand-purple">
+                  Open Western <i className="fa-solid fa-arrow-right text-[11px]" aria-hidden="true" />
+                </Link>
+              }
+            />
+            <div className="mt-6">
+              <WesternHero items={western.heroTrending?.length ? western.heroTrending : western.trending} />
+            </div>
+          </section>
+          <WesternRow
+            eyebrow="DC · Marvel · Western"
+            title="Trending Western Animation"
+            description="DC, Marvel and western hits — ranked from live TVmaze data, airing shows first"
+            items={western.trending}
+            ranked
+            action={
+              <Link to="/western" className="mr-1 shrink-0 text-sm font-semibold text-brand-blue hover:text-brand-purple">
+                All western <i className="fa-solid fa-arrow-right text-[11px]" aria-hidden="true" />
+              </Link>
+            }
+          />
+          <WesternRow
+            eyebrow="This season"
+            title="This Season — Western, DC & Marvel"
+            description="Currently running or premiered this season — ended shows excluded, ranked by popularity across the 3 partner APIs"
+            items={western.popularThisSeason}
+            ranked
+          />
+          <WesternRow
+            eyebrow="New episodes dropping"
+            title="Airing Now — Western Animation"
+            description="Only shows with a real next episode dated within 21 days — no fake airing labels"
+            items={western.airing}
+          />
+          <WesternRow
+            eyebrow="Just dropped"
+            title="Recent Releases — Western, DC & Marvel"
+            description="Newest real premiere and release dates from TVmaze, iTunes and TMDB — already out, newest first"
+            items={western.recentWestern}
+          />
+          <WesternRow
+            eyebrow="On the way"
+            title="Coming Soon — DC, Marvel & Western"
+            description="Announced DC, Marvel and western animation plus upcoming animated movies, straight from the partner APIs"
+            items={[
+              ...new Map(
+                [
+                  ...(western.dcComingSoon || []),
+                  ...(western.marvelComingSoon || []),
+                  ...(western.comingSoon || []),
+                  ...(western.moviesComingSoon || []),
+                ].map((show) => [show.id, show]),
+              ).values(),
+            ].slice(0, 14)}
+          />
+          <AnimatedFilmsRow
+            items={western.movies}
+            description={`Spider-Verse, Pixar and beyond — animated features worth your evening, in widescreen. ${(western.movies || []).length} DC, Marvel and western animated films live from iTunes and TMDB${western.movies?.[0] ? `, latest pick: ${western.movies[0].title}` : ''}`}
+          />
+          <HighestRatedRow anime={sections.topRated} western={western.topRated} />
+          <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10" aria-label="Western animation genres">
+            <SectionHeading
+              eyebrow="Cartoon genres"
+              title="Explore Western Genres"
+              description="Tap a genre to see DC, Marvel and western cartoons that have it — genres exactly as TVmaze lists them"
+            />
+            <div className="mt-6 grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+              {[...new Set([...(western.dc || []), ...(western.marvel || []), ...(western.hits || [])].flatMap((show) => show.genres || []))]
+                .filter((genre) => genre !== 'Anime')
+                .slice(0, 8)
+                .map((genre) => {
+                  const art = [...(western.dc || []), ...(western.marvel || []), ...(western.hits || [])]
+                    .find((show) => show.genres?.includes(genre) && show.image);
+                  return (
+                    <Link
+                      key={genre}
+                      to={`/western?genre=${encodeURIComponent(genre)}`}
+                      data-reveal
+                      className="group relative block overflow-hidden rounded-[26px] ring-1 ring-white/[0.08] transition duration-500 hover:-translate-y-1.5 hover:shadow-glow-purple hover:ring-brand-purple/60"
+                    >
+                      <div className="relative aspect-[16/10] bg-card">
+                        {!art && (
+                          <span className="bg-brand-gradient absolute inset-0 grid place-items-center opacity-40">
+                            <i className="fa-solid fa-mask text-4xl text-white/80" aria-hidden="true" />
+                          </span>
+                        )}
+                        {art && (
+                          <img src={art.image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover object-[center_22%] opacity-70 transition duration-700 group-hover:scale-110 group-hover:opacity-90" />
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/35 to-transparent" />
+                        <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5">
+                          <p className="text-[10px] font-black uppercase tracking-[0.26em] text-brand-purple">Western · DC · Marvel</p>
+                          <p className="mt-1 flex items-center justify-between font-display text-lg font-black text-white sm:text-xl">
+                            {genre}
+                            <i className="fa-solid fa-arrow-right text-xs text-brand-blue transition group-hover:translate-x-1.5" aria-hidden="true" />
+                          </p>
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+            </div>
+          </section>
+        </>
+      )}
+
+      {news.length > 0 && (
+        <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10">
+          <SectionHeading
+            eyebrow="Live from Anime News Network"
+            title="Latest Anime News"
+            description="Announcements, trailers and release dates as they break"
+            action={
+              <Link to="/news" className="mr-1 shrink-0 text-sm font-semibold text-brand-blue hover:text-brand-purple">
+                All news <i className="fa-solid fa-arrow-right text-[11px]" aria-hidden="true" />
+              </Link>
+            }
+          />
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {news.map((item) => (
+              <div key={item.link} data-reveal>
+                <NewsCard item={item} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {westernNews.length > 0 && (
+        <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10">
+          <SectionHeading
+            eyebrow="Live from Cartoon Brew"
+            title="Latest Western, DC & Marvel News"
+            description="Western animation, DC and Marvel animated headlines as they break"
+            action={
+              <Link to="/news?kind=western" className="mr-1 shrink-0 text-sm font-semibold text-brand-blue hover:text-brand-purple">
+                All western news <i className="fa-solid fa-arrow-right text-[11px]" aria-hidden="true" />
+              </Link>
+            }
+          />
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {westernNews.map((item) => (
+              <div key={item.link} data-reveal>
+                <NewsCard item={item} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <QuizBanner />
+
+      {ROWS.slice(5).map(([key, title, description]) => (
         <AnimeRow key={key} title={title} description={description} items={sections[key]} />
       ))}
     </main>

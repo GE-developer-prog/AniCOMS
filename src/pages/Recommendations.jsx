@@ -101,7 +101,7 @@ export default function Recommendations() {
     try {
       const western = await fetchWesternSections();
       const wanted = (finalAnswers.genres || []).map((g) => g.toLowerCase());
-      const pool = [...(western.trending || []), ...(western.topRated || [])];
+      const pool = [...(western.trending || []), ...(western.topRated || []), ...(western.movies || [])];
       const seen = new Set();
       const scored = pool
         .filter((show) => !seen.has(show.id) && seen.add(show.id))
@@ -128,6 +128,27 @@ export default function Recommendations() {
     if (!canContinue) return;
     if (step < QUIZ_QUESTIONS.length - 1) setStep(step + 1);
     else finish(answers);
+  };
+
+  const copyRecommendations = async () => {
+    const lines = ['AniCOMS recommendation:', '', 'Anime:'];
+    results.forEach(({ anime, compatibility }, index) => {
+      lines.push(
+        `${index + 1}. ${animeTitle(anime)}${anime.seasonYear ? ` (${anime.seasonYear})` : ''} — ${compatibility}% match`,
+      );
+    });
+    if (westernPicks.length) {
+      lines.push('', 'Western animation (DC, Marvel & more):');
+      westernPicks.forEach((show, index) => {
+        lines.push(`${index + 1}. ${show.title}${show.year ? ` (${show.year})` : ''}`);
+      });
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      toast.success('Recommendation copied', 'Paste it anywhere to share your AniCOMS picks.');
+    } catch {
+      toast.error('Copy failed', 'Your browser blocked clipboard access.');
+    }
   };
 
   const retake = () => {
@@ -282,14 +303,26 @@ export default function Recommendations() {
                 {offlinePool && ' Scored from the offline preview catalogue.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={retake}
-              className="glass rounded-full px-5 py-3 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple"
-            >
-              <i className="fa-solid fa-rotate-right mr-2" aria-hidden="true" />
-              Retake quiz
-            </button>
+            <div className="flex flex-wrap gap-3">
+              {results.length > 0 && (
+                <button
+                  type="button"
+                  onClick={copyRecommendations}
+                  className="glass rounded-full px-5 py-3 text-sm font-bold transition hover:border-brand-blue/60 hover:text-brand-blue"
+                >
+                  <i className="fa-solid fa-copy mr-2" aria-hidden="true" />
+                  Copy recommendation
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={retake}
+                className="glass rounded-full px-5 py-3 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple"
+              >
+                <i className="fa-solid fa-rotate-right mr-2" aria-hidden="true" />
+                Retake quiz
+              </button>
+            </div>
           </div>
 
           {!results.length ? (
