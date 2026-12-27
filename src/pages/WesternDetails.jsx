@@ -175,6 +175,12 @@ export default function WesternDetails() {
                 <span>{show.status}</span>
                 {show.genres.length > 0 && <span>{show.genres.join(' · ')}</span>}
               </p>
+              {show.network && (
+                <p className="mt-3 text-sm text-muted">
+                  <span className="font-black uppercase tracking-widest text-brand-blue">Studio / Network: </span>
+                  {show.network}
+                </p>
+              )}
               {show.summary && (
                 <p className="mt-4 max-w-3xl leading-relaxed text-muted">{show.summary}</p>
               )}

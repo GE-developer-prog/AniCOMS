@@ -162,6 +162,7 @@ export default function WesternMovieDetails() {
                 {movie.advisory && <span>{movie.advisory}</span>}
                 {movie.genres.length > 0 && <span>{movie.genres.join(' · ')}</span>}
                 {movie.director && <span>Dir. {movie.director}</span>}
+                {movie.studios && <span>Studio: {movie.studios}</span>}
               </p>
               {movie.summary && (
                 <p className="mt-4 max-w-3xl leading-relaxed text-muted">{movie.summary}</p>

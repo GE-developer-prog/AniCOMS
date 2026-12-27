@@ -121,6 +121,7 @@ export async function fetchTmdbDetails(mediaType, id) {
       backdrop: tmdbImageUrl(item.backdrop_path, 'w1280'),
       summary: item.overview || '',
       runtime: item.runtime || item.episode_run_time?.[0] || null,
+      studios: (item.production_companies || []).map((c) => c.name).join(', ') || null,
       officialSite: `https://www.themoviedb.org/${mediaType}/${item.id}`,
       source: 'tmdb',
       trailerKey: trailer?.key || null,
