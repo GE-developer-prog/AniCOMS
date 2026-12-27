@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EmptyState } from '../components/States.jsx';
-import { fetchNextEpisode, fetchWesternCast, fetchWesternShow, fetchWesternTrailer } from '../services/tvmaze.js';
+import { fetchEpisodeCounts, fetchNextEpisode, fetchWesternCast, fetchWesternShow, fetchWesternTrailer } from '../services/tvmaze.js';
 import { useTrailer } from '../components/TrailerModal.jsx';
 import { useToast, useWatchlist } from '../context/AppProviders.jsx';
 import { useReveal } from '../hooks/useReveal.js';
+import EpisodeCountdown from '../components/EpisodeCountdown.jsx';
 
 export default function WesternDetails() {
   const { id } = useParams();
@@ -12,6 +13,7 @@ export default function WesternDetails() {
   const [show, setShow] = useState(null);
   const [cast, setCast] = useState([]);
   const [next, setNext] = useState(null);
+  const [counts, setCounts] = useState(null);
   const [status, setStatus] = useState('loading');
     const { toggle, isSaved } = useWatchlist();
   const toast = useToast();
@@ -31,13 +33,15 @@ export default function WesternDetails() {
         }
         setShow(data);
         setStatus('ready');
-        const [people, episode] = await Promise.all([
+        const [people, episode, episodeCounts] = await Promise.all([
           fetchWesternCast(data.tvmazeId),
           fetchNextEpisode(data),
+          fetchEpisodeCounts(data.tvmazeId),
         ]);
         if (alive) {
           setCast(people);
           setNext(episode);
+          setCounts(episodeCounts);
         }
       })
       .catch(() => alive && setStatus('missing'));
@@ -174,6 +178,7 @@ export default function WesternDetails() {
               {show.summary && (
                 <p className="mt-4 max-w-3xl leading-relaxed text-muted">{show.summary}</p>
               )}
+              {next && <EpisodeCountdown westernNext={next} dropped={counts?.dropped} total={counts?.total} />}
               {next && (
                 <p className="mt-5 flex max-w-xl items-center gap-2.5 rounded-2xl border border-emerald-400/25 bg-emerald-400/10 px-4 py-3 text-sm">
                   <i className="fa-solid fa-bell text-emerald-400" aria-hidden="true" />

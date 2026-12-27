@@ -354,7 +354,7 @@ export default function Home() {
           />
           <AnimatedFilmsRow
             items={western.movies}
-            description={`Spider-Verse, Pixar and beyond — animated features worth your evening, in widescreen. ${(western.movies || []).length} DC, Marvel and western animated films live from iTunes and TMDB${western.movies?.[0] ? `, latest pick: ${western.movies[0].title}` : ''}`}
+            description={`Spider-Verse, Pixar and beyond — animated features worth your evening, in widescreen. ${(western.movies || []).length} DC, Marvel and western animated films live from iTunes and TMDB${western.movies?.[0] ? `, top pick: ${western.movies[0].title}` : ''}`}
           />
           <HighestRatedRow anime={sections.topRated} western={western.topRated} />
           <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10" aria-label="Western animation genres">

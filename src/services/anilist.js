@@ -107,6 +107,7 @@ const MEDIA_FIELDS = `
   description(asHtml: false)
   trailer { id site thumbnail }
   nextAiringEpisode { episode airingAt }
+  startDate { year month day }
 `;
 
 const MEDIA_WITH_TAGS = `
@@ -510,10 +511,13 @@ export async function fetchRecommendationPool() {
     topRated: Page(page: 1, perPage: 50) {
       media(type: ANIME, isAdult: false, sort: SCORE_DESC) { ${MEDIA_WITH_TAGS} }
     }
+    trending: Page(page: 1, perPage: 50) {
+      media(type: ANIME, isAdult: false, sort: TRENDING_DESC) { ${MEDIA_WITH_TAGS} }
+    }
   }`;
   const data = await gql(query);
   const merged = new Map();
-  for (const anime of [...(data.popular?.media || []), ...(data.topRated?.media || [])]) {
+  for (const anime of [...(data.popular?.media || []), ...(data.topRated?.media || []), ...(data.trending?.media || [])]) {
     if (!merged.has(anime.id)) merged.set(anime.id, anime);
   }
   return [...merged.values()];

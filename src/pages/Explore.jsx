@@ -10,7 +10,7 @@ import { fallbackAnime } from '../data/fallbackAnime.js';
 import { useOnline, useToast } from '../context/AppProviders.jsx';
 import { useReveal } from '../hooks/useReveal.js';
 import WesternCard from '../components/WesternCard.jsx';
-import { fetchWesternSections, searchWestern, westernShowPath } from '../services/tvmaze.js';
+import { fetchWesternSections, isAiringNow, searchWestern, westernShowPath } from '../services/tvmaze.js';
 import { classNames } from '../utils/format.js';
 
 const DEFAULT_FILTERS = { genre: '', format: '', year: '', season: '', sort: 'popularity' };
@@ -31,6 +31,10 @@ export default function Explore() {
   const [western, setWestern] = useState([]);
   const [westernStatus, setWesternStatus] = useState('idle');
   const [selectedWestern, setSelectedWestern] = useState(null);
+  const [westernGenre, setWesternGenre] = useState('');
+  const [westernStatusFilter, setWesternStatusFilter] = useState('all');
+  const [westernYear, setWesternYear] = useState('any');
+  const [westernSort, setWesternSort] = useState('popular');
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchRef = useRef(null);
@@ -113,7 +117,7 @@ export default function Explore() {
     const request = query
       ? searchWestern(query)
       : fetchWesternSections().then((sections) => {
-          const merged = [...sections.hits, ...sections.dc, ...sections.marvel];
+          const merged = [...sections.hits, ...sections.dc, ...sections.marvel, ...(sections.movies || [])];
           return merged.filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i);
         });
     const timer = setTimeout(() => {
@@ -408,13 +412,76 @@ export default function Explore() {
               onAction={() => setSearch('')}
             />
           )}
-          {westernStatus === 'ready' && western.length > 0 && (
+          {westernStatus === 'ready' && western.length > 0 && (() => {
+            const genres = [...new Set(western.flatMap((s) => s.genres || []))].filter((g) => g !== 'Anime').sort();
+            const years = [...new Set(western.map((s) => s.year).filter(Boolean))].sort((a, b) => b - a);
+            const filtered = western
+              .filter((s) => !westernGenre || s.genres?.includes(westernGenre))
+              .filter((s) => {
+                if (westernStatusFilter === 'airing') return isAiringNow(s);
+                if (westernStatusFilter === 'not-airing') return s.status !== 'Movie' && !isAiringNow(s);
+                if (westernStatusFilter === 'coming') return s.status === 'In Development' || (s.premiered && s.premiered > new Date().toISOString().slice(0, 10)) || (s.status === 'Running' && s.nextEpisodeAirdate && (new Date(s.nextEpisodeAirdate) - new Date()) / 86400000 > 21);
+                if (westernStatusFilter === 'movie') return s.status === 'Movie';
+                return true;
+              })
+              .filter((s) => westernYear === 'any' || String(s.year) === westernYear)
+              .sort((a, b) => {
+                if (westernSort === 'rating') return (b.rating || 0) - (a.rating || 0);
+                if (westernSort === 'newest') return String(b.premiered || '').localeCompare(String(a.premiered || ''));
+                if (westernSort === 'oldest') return String(a.premiered || '9999').localeCompare(String(b.premiered || '9999'));
+                return (b.weight || 0) - (a.weight || 0);
+              });
+            const selectClass = 'w-full rounded-2xl border border-white/10 bg-card px-4 py-3 text-sm font-bold outline-none focus:border-transparent';
+            return (
+              <>
+                <div className="glass mb-6 grid grid-cols-2 gap-4 rounded-[26px] p-5 lg:grid-cols-4">
+                  <label className="block">
+                    <span className="text-[11px] font-black uppercase tracking-[0.24em] text-muted">Genre (all)</span>
+                    <select value={westernGenre} onChange={(e) => setWesternGenre(e.target.value)} className={`${selectClass} mt-2`}>
+                      <option value="">All genres</option>
+                      {genres.map((g) => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-black uppercase tracking-[0.24em] text-muted">Status</span>
+                    <select value={westernStatusFilter} onChange={(e) => setWesternStatusFilter(e.target.value)} className={`${selectClass} mt-2`}>
+                      <option value="all">All statuses</option>
+                      <option value="airing">Airing now</option>
+                      <option value="not-airing">Not airing</option>
+                      <option value="coming">Coming soon</option>
+                      <option value="movie">Animated films</option>
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-black uppercase tracking-[0.24em] text-muted">Release year</span>
+                    <select value={westernYear} onChange={(e) => setWesternYear(e.target.value)} className={`${selectClass} mt-2`}>
+                      <option value="any">Any year</option>
+                      {years.map((y) => <option key={y} value={y}>{y}</option>)}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-black uppercase tracking-[0.24em] text-muted">Sort by</span>
+                    <select value={westernSort} onChange={(e) => setWesternSort(e.target.value)} className={`${selectClass} mt-2`}>
+                      <option value="popular">Most popular</option>
+                      <option value="rating">Highest rated</option>
+                      <option value="newest">Newest first</option>
+                      <option value="oldest">Oldest first</option>
+                    </select>
+                  </label>
+                </div>
+                <p className="mb-4 text-sm text-muted">Showing <strong className="text-white">{Math.min(filtered.length, 24)}</strong> of <strong className="text-white">{filtered.length}</strong> western titles</p>
+                {filtered.length === 0 ? (
+                  <EmptyState title="No western titles match" message="Try another genre, status or year." actionLabel="Clear western filters" onAction={() => { setWesternGenre(''); setWesternStatusFilter('all'); setWesternYear('any'); }} />
+                ) : (
             <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-              {western.slice(0, 24).map((show) => (
+              {filtered.slice(0, 24).map((show) => (
                 <WesternCard key={show.id} show={show} className="w-full sm:w-full lg:w-full" />
               ))}
             </div>
-          )}
+                )}
+              </>
+            );
+          })()}
         </section>
       )}
 

@@ -47,7 +47,10 @@ export async function searchTmdbTitle(title) {
 }
 
 /** Animated movies + series from TMDB (genre 16 = Animation only,
- * so Batman cartoon films appear, live-action Batman never does). */
+ * so Batman cartoon films appear, live-action Batman never does).
+ * Japanese-original animation is anime, not western — it belongs to
+ * AniList with an Anime tag, so it is kept out of this western pool
+ * (same rule as the TVmaze Anime-genre filter in tvmaze.js). */
 export async function searchTmdbAnimation(query) {
   if (!tmdbEnabled || !query) return [];
   try {
@@ -59,7 +62,8 @@ export async function searchTmdbAnimation(query) {
     const data = await response.json();
     return (data.results || [])
       .filter((item) => (item.media_type === 'movie' || item.media_type === 'tv')
-        && (item.genre_ids || []).includes(16))
+        && (item.genre_ids || []).includes(16)
+        && item.original_language !== 'ja')
       .map((item) => ({
         id: `tmdb-${item.media_type}-${item.id}`,
         tvmazeId: null,
@@ -95,6 +99,9 @@ export async function fetchTmdbDetails(mediaType, id) {
     if (!response.ok) return null;
     const item = await response.json();
     if (!(item.genres || []).some((genre) => genre.id === 16)) return null;
+    // Japanese-original animation is anime (AniList side), never a
+    // western movie page — even from a hand-typed URL.
+    if (item.original_language === 'ja') return null;
     const trailer = (item.videos?.results || []).find(
       (video) => video.site === 'YouTube' && video.type === 'Trailer' && video.official,
     ) || (item.videos?.results || []).find((video) => video.site === 'YouTube');
@@ -125,4 +132,51 @@ export async function fetchTmdbDetails(mediaType, id) {
       })),
     };
   } catch { return null; }
+}
+
+/** Discover western animation straight from TMDB's catalogue (not just
+ * search): popular animated movies/series and upcoming animated movies.
+ * Animation genre only, Japanese-original excluded (anime side). */
+export async function discoverTmdbAnimation(kind = 'popular') {
+  if (!tmdbEnabled) return [];
+  const today = new Date().toISOString().slice(0, 10);
+  const paths = kind === 'upcoming'
+    ? [`/discover/movie?with_genres=16&without_original_language=ja&primary_release_date.gte=${today}&sort_by=popularity.desc&include_adult=false`]
+    : [
+        '/discover/movie?with_genres=16&without_original_language=ja&sort_by=popularity.desc&include_adult=false',
+        '/discover/movie?with_genres=16&without_original_language=ja&sort_by=popularity.desc&include_adult=false&page=2',
+        '/discover/tv?with_genres=16&without_original_language=ja&sort_by=popularity.desc&include_adult=false',
+      ];
+  try {
+    const batches = await Promise.allSettled(paths.map(async (path) => {
+      const response = await fetch(`${API_BASE}${path}`, {
+        headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json' },
+      });
+      if (!response.ok) return [];
+      const data = await response.json();
+      const mediaType = path.includes('/discover/tv') ? 'tv' : 'movie';
+      return (data.results || [])
+        .filter((item) => item.original_language !== 'ja' && item.poster_path)
+        .map((item) => ({
+          id: `tmdb-${mediaType}-${item.id}`,
+          tvmazeId: null,
+          title: item.title || item.name,
+          type: 'Animation',
+          genres: ['Animation'],
+          status: mediaType === 'movie' ? 'Movie' : 'Series',
+          premiered: item.release_date || item.first_air_date || null,
+          year: (item.release_date || item.first_air_date || '').slice(0, 4) || null,
+          rating: item.vote_average || null,
+          weight: Math.round(item.popularity || 0),
+          network: 'TMDB',
+          image: tmdbImageUrl(item.poster_path, 'w500'),
+          summary: item.overview || '',
+          officialSite: `https://www.themoviedb.org/${mediaType}/${item.id}`,
+          source: 'tmdb',
+          nextEpisodeUrl: null,
+          nextEpisodeAirdate: null,
+        }));
+    }));
+    return batches.flatMap((b) => (b.status === 'fulfilled' ? b.value : []));
+  } catch { return []; }
 }

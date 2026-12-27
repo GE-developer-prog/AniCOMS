@@ -39,6 +39,15 @@ export default function AnimatedFilmsRow({ items = [], description }) {
                   )}
                   <div className="absolute inset-x-0 bottom-0 p-5">
                     <span className="bg-brand-gradient inline-block rounded-full px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-white">Western</span>
+                    {(() => {
+                      const text = `${movie.title} ${movie.summary || ''}`.toLowerCase();
+                      const franchise = /batman|superman|justice league|wonder woman|dc\b/.test(text) ? 'DC'
+                        : /spider|avengers|x-men|marvel|iron man|hulk|thor/.test(text) ? 'Marvel'
+                        : /pixar|toy story|coco|wall/.test(text) ? 'Pixar' : null;
+                      return franchise ? (
+                        <span className="ml-1.5 inline-block rounded-full border border-white/30 bg-black/40 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-white backdrop-blur">{franchise}</span>
+                      ) : null;
+                    })()}
                     {!!movie.genres?.length && (
                       <span className="mt-2.5 flex flex-wrap gap-1.5">
                         {movie.genres.slice(0, 3).map((genre) => (

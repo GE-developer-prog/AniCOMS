@@ -113,6 +113,8 @@ export const QUIZ_QUESTIONS = [
       { value: 'characters', label: 'Characters', icon: 'fa-solid fa-users' },
       { value: 'animation', label: 'Animation', icon: 'fa-solid fa-palette' },
       { value: 'world', label: 'World-building', icon: 'fa-solid fa-earth-africa' },
+      { value: 'aura', label: 'Aura farmer', icon: 'fa-solid fa-fire' },
+      { value: 'main-character', label: 'Main character energy', icon: 'fa-solid fa-crown' },
     ],
   },
 ];
@@ -132,6 +134,11 @@ const PRIORITY_TAGS = {
   characters: ['Ensemble Cast', 'Found Family', 'Anti-Hero', 'Coming of Age'],
   animation: ['Surreal Comedy', 'Space', 'Magic', 'Cyberpunk'],
   world: ['Post-Apocalyptic', 'Space', 'Magic', 'Alternate Universe', 'Dystopian'],
+  // Aura farmer / main-character energy: overpowered lead who farms aura
+  // (Solo Leveling, Eminence in Shadow, Tensura, Ragna Crimson type) —
+  // scored from real AniList tags, never forced titles.
+  aura: ['Overpowered Main Character', 'Anti-Hero', 'Battle', 'Super Power', 'Magic', 'Isekai', 'Demons', 'Reincarnation'],
+  'main-character': ['Overpowered Main Character', 'Anti-Hero', 'Coming of Age', 'Battle', 'Super Power', 'Found Family'],
 };
 
 function lengthScore(anime, preference) {
@@ -173,19 +180,26 @@ export function scoreRecommendations(pool, answers) {
       const maxPoints = 100;
 
       const genreHits = (anime.genres || []).filter((g) => genres.includes(g));
+      // Precision: a title matching none of the picked genres should not
+      // outrank true matches on mood/length alone.
+      if (genres.length && genreHits.length === 0) points -= 12;
       if (genres.length) {
         points += (genreHits.length / genres.length) * 38;
         if (genreHits.length) reasons.push(`Matches your love of ${genreHits.join(' & ')}`);
       }
 
-      const tagNames = (anime.tags || [])
-        .filter((tag) => !tag.isGeneralSpoiler)
-        .map((tag) => tag.name);
+      const tagList = (anime.tags || []).filter((tag) => !tag.isGeneralSpoiler);
+      const tagNames = tagList.map((tag) => tag.name);
+      // AniList tag rank (0-100) says how central a tag is: a title
+      // where Overpowered Main Character ranks 90 is a truer aura pick
+      // than one where it ranks 20. Weight hits by rank for precision.
+      const tagRank = (name) =>
+        tagList.find((tag) => tag.name.toLowerCase() === name.toLowerCase())?.rank || 50;
       const themeHits = themes.filter((theme) =>
         tagNames.some((name) => name.toLowerCase() === theme.toLowerCase()),
       );
       if (themes.length) {
-        points += (themeHits.length / themes.length) * 24;
+        points += themeHits.reduce((sum, theme) => sum + (tagRank(theme) / 100), 0) / themes.length * 24;
         if (themeHits.length) reasons.push(`Features ${themeHits.join(' & ').toLowerCase()} themes`);
       }
 
@@ -203,21 +217,31 @@ export function scoreRecommendations(pool, answers) {
         tagNames.some((name) => name.toLowerCase() === tag.toLowerCase()),
       );
       if (priorityHits.length) {
-        points += Math.min(10, priorityHits.length * 5);
+        points += Math.min(14, priorityHits.reduce((sum, tag) => sum + (tagRank(tag) / 100) * 6, 0));
         reasons.push(`Strong on ${answers.priority === 'world' ? 'world-building' : answers.priority}`);
       }
 
       // Experience level: newbies get popular essentials, veterans get
       // high-rated titles they may have missed, mid gets balanced picks.
-      if (answers.experience === 'newbie' && (anime.popularity || 0) > 100000) {
-        points += 8; reasons.push('A perfect starter essential');
+      // Level focus: the same genre answer must recommend differently
+      // per level — newbie essentials, mid balanced, veteran hidden
+      // gems, otaku deep cuts. Popularity bands + score gates + a
+      // penalty for the wrong band, so level truly steers results.
+      const pop = anime.popularity || 0;
+      if (answers.experience === 'newbie') {
+        if (pop > 100000) { points += 12; reasons.push('A perfect starter essential'); }
+        else if (pop < 30000) points -= 8;
       }
-      if (answers.experience === 'veteran' && anime.averageScore >= 78 && (anime.popularity || 0) < 120000) {
-        points += 8; reasons.push('A hidden gem for a veteran');
+      if (answers.experience === 'mid') {
+        if (anime.averageScore >= 75 && pop >= 30000) { points += 8; reasons.push('Balanced pick for your level'); }
       }
-      if (answers.experience === 'mid' && anime.averageScore >= 75) points += 4;
-      if (answers.experience === 'otaku' && anime.averageScore >= 80 && (anime.popularity || 0) < 80000) {
-        points += 10; reasons.push('A deep cut for a true otaku');
+      if (answers.experience === 'veteran') {
+        if (anime.averageScore >= 78 && pop < 120000) { points += 12; reasons.push('A hidden gem for a veteran'); }
+        else if (pop > 250000) points -= 6;
+      }
+      if (answers.experience === 'otaku') {
+        if (anime.averageScore >= 80 && pop < 80000) { points += 14; reasons.push('A deep cut for a true otaku'); }
+        else if (pop > 200000) points -= 10;
       }
 
       // Small quality nudge so great anime surface among equal matches.

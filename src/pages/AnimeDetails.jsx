@@ -318,14 +318,6 @@ export default function AnimeDetails() {
                   <i className="fa-solid fa-share-nodes" aria-hidden="true" />
                   Share
                 </button>
-                <button
-                  type="button"
-                  onClick={() => share()}
-                  className="glass inline-flex items-center gap-2.5 rounded-full px-5 py-3.5 text-sm font-bold transition hover:border-brand-purple/60 hover:text-brand-purple"
-                >
-                  <i className="fa-solid fa-image" aria-hidden="true" />
-                  Share
-                </button>
               </div>
             </div>
           </div>

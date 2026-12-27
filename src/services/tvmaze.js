@@ -2,7 +2,7 @@
 // TVmaze updates show data, ratings, schedules and next-episode info itself,
 // so AniCOMS western sections stay current the same way AniList keeps anime current.
 
-import { fetchTmdbDetails, searchTmdbAnimation } from './tmdb.js';
+import { discoverTmdbAnimation, fetchTmdbDetails, searchTmdbAnimation } from './tmdb.js';
 
 const API = 'https://api.tvmaze.com';
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -180,7 +180,7 @@ const itunesInFlight = new Map();
 
 function readPersistedItunes(key) {
   try {
-    const raw = localStorage.getItem(`anicoms-itunes:${key}`);
+    const raw = localStorage.getItem(`anicoms-itunes-v2:${key}`);
     return raw ? JSON.parse(raw) : null;
   } catch { return null; }
 }
@@ -205,9 +205,12 @@ async function searchItunesMovies(q) {
         // Animation only, never live action: the genre must say
         // Animation/Family/Kids, OR the title/description must call
         // it animated — Spider-Verse is filed under Action &
-        // Adventure, so genre alone used to throw it away.
-        .filter((r) => /animat|family|kids/i.test(r.primaryGenreName || '')
-          || /\banimat(ed|ion)\b/i.test(`${r.trackName || ''} ${r.longDescription || r.shortDescription || ''}`))
+        // Adventure, so genre alone used to throw it away. Anime
+        // films (iTunes files them under its Anime genre) stay out:
+        // they belong to AniList with an Anime tag, never Western.
+        .filter((r) => !/anime/i.test(r.primaryGenreName || '')
+          && (/animat|family|kids/i.test(r.primaryGenreName || '')
+            || /\banimat(ed|ion)\b/i.test(`${r.trackName || ''} ${r.longDescription || r.shortDescription || ''}`)))
         .map((r) => ({
           id: `itunes-${r.trackId}`,
           tvmazeId: null,
@@ -231,7 +234,7 @@ async function searchItunesMovies(q) {
       // must not hide the row for the next 30 minutes.
       if (movies.length) {
         itunesCache.set(key, { at: Date.now(), data: movies });
-        try { localStorage.setItem(`anicoms-itunes:${key}`, JSON.stringify({ at: Date.now(), data: movies })); } catch { /* storage full */ }
+        try { localStorage.setItem(`anicoms-itunes-v2:${key}`, JSON.stringify({ at: Date.now(), data: movies })); } catch { /* storage full */ }
       }
       return movies.length ? movies : (hit?.data || []);
     } catch {
@@ -263,45 +266,26 @@ async function searchMany(queries) {
 
 export async function fetchWesternSections() {
   const [dc, marvel, hits] = await Promise.all([
-    searchMany(['Batman', 'Superman', 'Justice League', 'Harley Quinn', 'Young Justice', 'Teen Titans', 'Creature Commandos', 'Batman Caped Crusader', 'My Adventures with Superman', 'Kite Man', 'Green Lantern', 'Aquaman King of Atlantis']),
-    searchMany(['X-Men', 'Spider-Man', 'Avengers', 'What If', 'Moon Girl', 'Iron Man', 'Your Friendly Neighborhood Spider-Man', 'Eyes of Wakanda', 'Marvel Zombies', 'Hulk', 'Guardians of the Galaxy', 'Big Hero 6']),
+    searchMany(['Batman', 'Superman', 'Justice League', 'Harley Quinn', 'Young Justice', 'Teen Titans', 'Creature Commandos', 'Batman Caped Crusader', 'My Adventures with Superman', 'Kite Man', 'Green Lantern', 'Aquaman King of Atlantis', 'Wonder Woman', 'The Flash', 'Shazam', 'Static Shock', 'Batman Beyond']),
+    searchMany(['X-Men', 'Spider-Man', 'Avengers', 'What If', 'Moon Girl', 'Iron Man', 'Your Friendly Neighborhood Spider-Man', 'Eyes of Wakanda', 'Marvel Zombies', 'Hulk', 'Guardians of the Galaxy', 'Big Hero 6', 'Wolverine', 'Fantastic Four', 'Deadpool', 'Daredevil', 'Thor']),
     searchMany([
       'Arcane', 'Rick and Morty', 'Avatar The Last Airbender', 'Invincible',
       'Gravity Falls', 'BoJack Horseman', 'Blue Eye Samurai', 'Castlevania',
-      'The Legend of Vox Machina', 'Bob\'s Burgers', 'Danny Phantom', 'SpongeBob SquarePants', 'The Simpsons', 'Adventure Time', 'Steven Universe', 'Family Guy', 'American Dad', 'South Park', 'Ben 10', 'Generator Rex', 'Inside Job', 'The Lion Guard',
+      'The Legend of Vox Machina', 'Bob\'s Burgers', 'Danny Phantom', 'SpongeBob SquarePants', 'The Simpsons', 'Adventure Time', 'Steven Universe', 'Family Guy', 'American Dad', 'South Park', 'Ben 10', 'Generator Rex', 'Inside Job', 'The Lion Guard', 'Bluey', 'Miraculous', 'Hazbin Hotel', 'Helluva Boss', 'The Amazing Digital Circus', 'Paw Patrol',
     ]),
   ]);
-  const topRated = [...dc, ...marvel, ...hits]
-    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-    .filter((s) => s.rating)
-    .sort((a, b) => b.rating - a.rating)
-    .slice(0, 14);
-  const airing = [...dc, ...marvel, ...hits]
-    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-    .filter(isAiringNow)
-    .slice(0, 14);
-  const trending = [...dc, ...marvel, ...hits]
-    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-    .sort((a, b) =>
-      Number(isAiringNow(b)) - Number(isAiringNow(a)) || (b.weight || 0) - (a.weight || 0))
-    .slice(0, 14);
   const today = new Date().toISOString().slice(0, 10);
-  const isComingSoon = (show) =>
-    show.status === 'In Development' ||
-    (show.premiered && show.premiered > today) ||
-    (show.status === 'Running' && show.nextEpisodeAirdate &&
-      (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 21);
-  const comingSoon = [...dc, ...marvel, ...hits]
-    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-    .filter(isComingSoon)
-    .slice(0, 14);
-  // Animated movies row (iTunes + TMDB partners) feeds Western page,
-  // Top Rated and Recommendations western picks. Coming Soon movies
-  // are picked from this same pool — asking iTunes the same five
-  // questions twice in one load wasted half of Apple's per-minute
-  // allowance for identical answers.
+  // Animated movies (iTunes + TMDB partners) and TMDB catalogue series.
+  // Accuracy rules: Animated Films holds released MOVIES only — TMDB
+  // Discover also returns series and upcoming films, and those used to
+  // land in this pool labelled "Movie". Series join the western series
+  // pool instead; future-dated films go to Coming Soon only. Dedupe is
+  // title+year (same title, different year = different film), and the
+  // released list is score-sorted before slicing so TMDB titles are not
+  // cut off just because iTunes answered first.
   let movies = [];
   let moviesComingSoon = [];
+  let catalogueSeries = [];
   try {
     const batches = await Promise.allSettled([
       searchItunesMovies('animated movie'), searchItunesMovies('Pixar'),
@@ -310,24 +294,51 @@ export async function fetchWesternSections() {
       searchItunesMovies('DC animated'), searchItunesMovies('Disney animated'),
       searchTmdbAnimation('Batman animated'), searchTmdbAnimation('Spider-Verse'),
       searchTmdbAnimation('DC animated'), searchTmdbAnimation('Marvel animated'),
+      discoverTmdbAnimation('popular'), discoverTmdbAnimation('upcoming'),
     ]);
     const seen = new Set();
     const pool = batches.flatMap((b) => (b.status === 'fulfilled' ? b.value : []))
-      .filter((m) => !seen.has(m.title.toLowerCase()) && seen.add(m.title.toLowerCase()));
-    movies = pool.slice(0, 24);
-    // Partner backup: animated movies with future release dates join
-    // Coming Soon (TVmaze covers series, iTunes/TMDB cover movies).
-    moviesComingSoon = pool
+      .filter((m) => {
+        const key = `${(m.title || '').toLowerCase().trim()}|${m.year || ''}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    const filmPool = pool.filter((m) => m.status === 'Movie');
+    catalogueSeries = pool.filter((m) => m.status === 'Series' && m.image);
+    const filmScore = (m) => Math.min(m.weight || 0, 60) + (m.rating || 0) * 4;
+    movies = filmPool
+      .filter((m) => !m.premiered || m.premiered <= today)
+      .sort((a, b) => filmScore(b) - filmScore(a))
+      .slice(0, 24);
+    moviesComingSoon = filmPool
       .filter((m) => m.premiered && m.premiered > today)
       .sort((a, b) => a.premiered.localeCompare(b.premiered))
       .slice(0, 14);
-  } catch { movies = []; moviesComingSoon = []; }
+  } catch { movies = []; moviesComingSoon = []; catalogueSeries = []; }
+  const seriesPool = [...dc, ...marvel, ...hits, ...catalogueSeries]
+    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i);
+  const topRated = seriesPool
+    .filter((s) => s.rating)
+    .sort((a, b) => b.rating - a.rating)
+    .slice(0, 14);
+  const airing = seriesPool.filter(isAiringNow).slice(0, 14);
+  const trending = [...seriesPool]
+    .sort((a, b) =>
+      Number(isAiringNow(b)) - Number(isAiringNow(a)) || (b.weight || 0) - (a.weight || 0))
+    .slice(0, 14);
+  const isComingSoon = (show) =>
+    show.status === 'In Development' ||
+    (show.premiered && show.premiered > today) ||
+    (show.status === 'Running' && show.nextEpisodeAirdate &&
+      (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 21);
+  const comingSoon = seriesPool.filter(isComingSoon).slice(0, 14);
   const byRating = (list) =>
     [...list].filter((show) => show.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
   // Recent releases: real premiere/release dates from all 3 partners
   // (TVmaze series + iTunes/TMDB movies), already out, newest first.
   const twoYearsAgo = new Date(Date.now() - 730 * 86400000).toISOString().slice(0, 10);
-  const recentWestern = [...dc, ...marvel, ...hits, ...movies]
+  const recentWestern = [...seriesPool, ...movies]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
     .filter((s) => s.premiered && s.premiered <= today && s.premiered >= twoYearsAgo)
     .filter((s) => !(s.genres || []).includes('Anime'))
@@ -336,7 +347,7 @@ export async function fetchWesternSections() {
   // Western hero trending: all 3 partners merged (TVmaze DC/Marvel/
   // hits + iTunes/TMDB animated movies), airing first, then a score
   // from each API's own popularity weight (capped) plus rating.
-  const heroTrending = [...dc, ...marvel, ...hits, ...movies]
+  const heroTrending = [...seriesPool, ...movies]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
     .filter((s) => s.image && !(s.genres || []).includes('Anime'))
     .sort((a, b) =>
@@ -351,7 +362,7 @@ export async function fetchWesternSections() {
   // have a dated next episode or a fresh premiere, and an empty row
   // would hide itself; ended shows never enter.
   const seasonStart = new Date(Date.now() - 92 * 86400000).toISOString().slice(0, 10);
-  const popularThisSeason = [...dc, ...marvel, ...hits, ...movies]
+  const popularThisSeason = [...seriesPool, ...movies]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
     .filter((s) => s.image && !(s.genres || []).includes('Anime'))
     .filter((s) =>
@@ -363,7 +374,7 @@ export async function fetchWesternSections() {
       (Math.min(a.weight || 0, 100) + (a.rating || 0) * 2))
     .slice(0, 14);
   return {
-    dc, marvel, hits, topRated, airing, trending, comingSoon, moviesComingSoon, movies,
+    dc, marvel, hits: [...hits, ...catalogueSeries.filter((s) => !hits.some((h) => h.id === s.id))], topRated, airing, trending, comingSoon, moviesComingSoon, movies,
     recentWestern, heroTrending, popularThisSeason,
     dcComingSoon: dc.filter(isComingSoon).slice(0, 14),
     marvelComingSoon: marvel.filter(isComingSoon).slice(0, 14),
@@ -411,7 +422,7 @@ export async function fetchWesternCast(showId) {
 export async function fetchWesternShow(id) {
   if (!id || id === 'null' || id === 'undefined') return null;
   const show = await getJson(`/shows/${id}`);
-  if (!show || show.type !== 'Animation') return null;
+  if (!show || show.type !== 'Animation' || (show.genres || []).includes('Anime')) return null;
   return normaliseShow(show);
 }
 
@@ -499,4 +510,17 @@ export async function fetchWesternTrailer(show) {
   } catch { key = null; }
   trailerCache.set(cacheKey, key);
   return key;
+}
+
+/** Episode counts for a western show: dropped vs total listed by TVmaze. */
+export async function fetchEpisodeCounts(showId) {
+  try {
+    const episodes = await getJson(`/shows/${showId}/episodes`);
+    if (!Array.isArray(episodes)) return null;
+    const today = new Date().toISOString().slice(0, 10);
+    return {
+      total: episodes.length,
+      dropped: episodes.filter((e) => e.airdate && e.airdate <= today).length,
+    };
+  } catch { return null; }
 }

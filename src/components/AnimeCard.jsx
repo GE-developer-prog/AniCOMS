@@ -122,7 +122,9 @@ export default function AnimeCard({ anime, rank, className }) {
           )}
           {anime.status && !(anime.status === 'RELEASING' && anime.nextAiringEpisode) && (
             <span className="absolute right-2 top-2 rounded-full bg-ink/70 px-2 py-1 text-[10px] font-black uppercase tracking-wide text-zinc-300 backdrop-blur-md">
-              {anime.status === 'NOT_YET_RELEASED' ? 'Coming soon' : anime.status === 'HIATUS' ? 'On hiatus' : 'Not airing'}
+              {anime.status === 'NOT_YET_RELEASED'
+                ? `Coming soon${anime.startDate?.year ? ` · ${[anime.startDate.day, anime.startDate.month, anime.startDate.year].filter(Boolean).join('/')}` : ''}`
+                : anime.status === 'HIATUS' ? 'On hiatus' : 'Not airing'}
             </span>
           )}
           {anime.status === 'RELEASING' && anime.nextAiringEpisode && (
