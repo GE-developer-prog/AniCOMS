@@ -122,6 +122,8 @@ export async function fetchTmdbDetails(mediaType, id) {
       summary: item.overview || '',
       runtime: item.runtime || item.episode_run_time?.[0] || null,
       studios: (item.production_companies || []).map((c) => c.name).join(', ') || null,
+      origin: (() => { const code = (item.production_countries || [])[0]?.iso_3166_1 || (item.origin_country || [])[0]; try { return code ? new Intl.DisplayNames(['en'], { type: 'region' }).of(code) : null; } catch { return code || null; } })(),
+      releaseStatus: item.status || null,
       officialSite: `https://www.themoviedb.org/${mediaType}/${item.id}`,
       source: 'tmdb',
       trailerKey: trailer?.key || null,
@@ -179,5 +181,48 @@ export async function discoverTmdbAnimation(kind = 'popular') {
         }));
     }));
     return batches.flatMap((b) => (b.status === 'fulfilled' ? b.value : []));
+  } catch { return []; }
+}
+
+
+/** Where to watch (legal providers by country) from TMDB/JustWatch. */
+export async function fetchWatchProviders(mediaType, id, country = 'NG') {
+  if (!tmdbEnabled || !id) return [];
+  try {
+    const response = await fetch(`${API_BASE}/${mediaType}/${id}/watch/providers`, {
+      headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json' },
+    });
+    if (!response.ok) return [];
+    const data = await response.json();
+    const region = data.results?.[country] || data.results?.US || null;
+    if (!region) return [];
+    const seen = new Set();
+    return [...(region.flatrate || []), ...(region.free || []), ...(region.ads || [])]
+      .filter((p) => !seen.has(p.provider_id) && seen.add(p.provider_id))
+      .map((p) => ({ id: p.provider_id, name: p.provider_name, logo: tmdbImageUrl(p.logo_path, 'w92'), url: region.link || null }));
+  } catch { return []; }
+}
+
+/** Where to watch for a western SERIES known only by title/year (TVmaze
+ * shows carry no TMDB id). Accuracy guard: exact normalised title match,
+ * Animation genre, non-Japanese original, and year must agree when both
+ * sides have one — otherwise no providers are shown rather than guessed. */
+export async function fetchWatchProvidersForSeries(title, year) {
+  if (!tmdbEnabled || !title) return [];
+  const norm = (t) => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  try {
+    const response = await fetch(
+      `${API_BASE}/search/tv?query=${encodeURIComponent(title)}&include_adult=false`,
+      { headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json' } },
+    );
+    if (!response.ok) return [];
+    const data = await response.json();
+    const matches = (data.results || []).filter((item) =>
+      norm(item.name) === norm(title)
+      && (item.genre_ids || []).includes(16)
+      && item.original_language !== 'ja'
+      && (!year || !item.first_air_date || item.first_air_date.slice(0, 4) === String(year)));
+    if (matches.length !== 1) return [];
+    return fetchWatchProviders('tv', matches[0].id);
   } catch { return []; }
 }

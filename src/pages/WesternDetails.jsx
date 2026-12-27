@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EmptyState } from '../components/States.jsx';
-import { fetchEpisodeCounts, fetchNextEpisode, fetchWesternCast, fetchWesternShow, fetchWesternTrailer } from '../services/tvmaze.js';
+import { fetchEpisodeCounts, fetchNextEpisode, fetchWesternCast, fetchWesternSections, fetchWesternShow, fetchWesternTrailer } from '../services/tvmaze.js';
+import WesternRow from '../components/WesternRow.jsx';
 import { useTrailer } from '../components/TrailerModal.jsx';
 import { useToast, useWatchlist } from '../context/AppProviders.jsx';
 import { useReveal } from '../hooks/useReveal.js';
 import EpisodeCountdown from '../components/EpisodeCountdown.jsx';
+import { fetchWatchProvidersForSeries } from '../services/tmdb.js';
 
 export default function WesternDetails() {
   const { id } = useParams();
@@ -14,6 +16,8 @@ export default function WesternDetails() {
   const [cast, setCast] = useState([]);
   const [next, setNext] = useState(null);
   const [counts, setCounts] = useState(null);
+  const [related, setRelated] = useState([]);
+  const [providers, setProviders] = useState([]);
   const [status, setStatus] = useState('loading');
     const { toggle, isSaved } = useWatchlist();
   const toast = useToast();
@@ -33,11 +37,24 @@ export default function WesternDetails() {
         }
         setShow(data);
         setStatus('ready');
+        fetchWatchProvidersForSeries(data.title, data.year).then((list) => alive && setProviders(list));
         const [people, episode, episodeCounts] = await Promise.all([
           fetchWesternCast(data.tvmazeId),
           fetchNextEpisode(data),
           fetchEpisodeCounts(data.tvmazeId),
         ]);
+        fetchWesternSections().then((sections) => {
+          if (!alive) return;
+          const pool = [...sections.dc, ...sections.marvel, ...sections.hits, ...(sections.movies || [])]
+            .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i && s.id !== data.id);
+          const scored = pool
+            .map((s) => ({ s, score: (s.genres || []).filter((g) => data.genres?.includes(g)).length * 10 + (s.rating || 0) }))
+            .filter((x) => x.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 14)
+            .map((x) => x.s);
+          setRelated(scored);
+        }).catch(() => {});
         if (alive) {
           setCast(people);
           setNext(episode);
@@ -172,7 +189,8 @@ export default function WesternDetails() {
                   </span>
                 )}
                 {show.year && <span>{show.year}</span>}
-                <span>{show.status}</span>
+                <span>{show.status === 'Ended' ? 'Finished' : show.status}</span>
+                {show.origin && <span>Origin: {show.origin}</span>}
                 {show.genres.length > 0 && <span>{show.genres.join(' · ')}</span>}
               </p>
               {show.network && (
@@ -250,6 +268,20 @@ export default function WesternDetails() {
                   Where to download
                 </Link>
               </div>
+              {providers.length > 0 && (
+                <div className="mt-6">
+                  <p className="text-[11px] font-black uppercase tracking-[0.24em] text-brand-blue">Where to watch legally</p>
+                  <div className="mt-3 flex flex-wrap gap-2.5">
+                    {providers.map((provider) => (
+                      <a key={provider.id} href={provider.url || '/platforms'} target="_blank" rel="noopener noreferrer" className="glass inline-flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-4 text-sm font-bold transition hover:border-brand-blue/60">
+                        {provider.logo && <img src={provider.logo} alt="" loading="lazy" className="h-8 w-8 rounded-full" />}
+                        {provider.name}
+                      </a>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-muted">Availability by country via TMDB/JustWatch. Platforms page and Where to download stay available.</p>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -331,6 +363,16 @@ export default function WesternDetails() {
               ))}
           </div>
         </section>
+      )}
+      {related.length > 0 && (
+        <div className="mx-auto w-full max-w-[1200px] px-4 pb-16 pt-12 sm:px-6 lg:px-10">
+          <WesternRow
+            eyebrow="More like this"
+            title={`Related to ${show.title}`}
+            description="Similar cartoon, DC and Marvel picks matched by real genres and ratings from the APIs."
+            items={related}
+          />
+        </div>
       )}
     </div>
   );

@@ -10,12 +10,10 @@ const ROTATE_MS = 7000;
 
 /** Cinematic rotating hero fed by live trending anime with banner art. */
 export default function HeroSection({ items }) {
-  const featured = useMemo(
-    () => (items || []).filter((anime) => anime.bannerImage).slice(0, 6),
-    [items],
-  );
-  const fallback = useMemo(() => (items || []).slice(0, 6), [items]);
-  const slides = featured.length ? featured : fallback;
+  // Exact AniList trending order — never skip a title for lacking a
+  // banner, or #1 trending disappears from the hero while the row
+  // below shows it. Cover art is the backdrop fallback.
+  const slides = useMemo(() => (items || []).slice(0, 6), [items]);
 
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);

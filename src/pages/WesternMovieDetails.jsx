@@ -3,7 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { shareUrl } from '../utils/share.js';
 import { EmptyState } from '../components/States.jsx';
 import { useTrailer } from '../components/TrailerModal.jsx';
-import { fetchPartnerMovie, fetchWesternTrailer } from '../services/tvmaze.js';
+import { fetchPartnerMovie, fetchWesternSections, fetchWesternTrailer } from '../services/tvmaze.js';
+import WesternRow from '../components/WesternRow.jsx';
+import { fetchWatchProviders } from '../services/tmdb.js';
 import { useToast, useWatchlist } from '../context/AppProviders.jsx';
 
 /**
@@ -21,6 +23,8 @@ export default function WesternMovieDetails() {
   const toast = useToast();
   const [trailerLoading, setTrailerLoading] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [providers, setProviders] = useState([]);
+  const [related, setRelated] = useState([]);
 
   useEffect(() => {
     let alive = true;
@@ -34,6 +38,20 @@ export default function WesternMovieDetails() {
         }
         setMovie(data);
         setStatus('ready');
+        const match = /^tmdb-(movie|tv)-(\d+)$/.exec(data.id || '');
+        if (match) fetchWatchProviders(match[1], match[2]).then((list) => alive && setProviders(list));
+        fetchWesternSections().then((sections) => {
+          if (!alive) return;
+          const pool = [...(sections.movies || []), ...sections.dc, ...sections.marvel, ...sections.hits]
+            .filter((x, i, arr) => arr.findIndex((y) => y.id === x.id) === i && x.id !== data.id);
+          const scored = pool
+            .map((x) => ({ x, score: (x.genres || []).filter((g) => (data.genres || []).includes(g) && g !== 'Animation').length * 10 + (x.rating || 0) }))
+            .filter((v) => v.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 14)
+            .map((v) => v.x);
+          setRelated(scored);
+        }).catch(() => {});
       })
       .catch(() => alive && setStatus('missing'));
     return () => {
@@ -163,6 +181,8 @@ export default function WesternMovieDetails() {
                 {movie.genres.length > 0 && <span>{movie.genres.join(' · ')}</span>}
                 {movie.director && <span>Dir. {movie.director}</span>}
                 {movie.studios && <span>Studio: {movie.studios}</span>}
+                <span>Status: {movie.premiered && movie.premiered > new Date().toISOString().slice(0, 10) ? 'Coming soon' : (movie.releaseStatus === 'Ended' || movie.releaseStatus === 'Canceled' ? 'Finished' : movie.releaseStatus || 'Released')}</span>
+                {movie.origin && <span>Origin: {movie.origin}</span>}
               </p>
               {movie.summary && (
                 <p className="mt-4 max-w-3xl leading-relaxed text-muted">{movie.summary}</p>
@@ -217,6 +237,20 @@ export default function WesternMovieDetails() {
                   Where to download
                 </Link>
               </div>
+              {providers.length > 0 && (
+                <div className="mt-6">
+                  <p className="text-[11px] font-black uppercase tracking-[0.24em] text-brand-blue">Where to watch legally</p>
+                  <div className="mt-3 flex flex-wrap gap-2.5">
+                    {providers.map((provider) => (
+                      <a key={provider.id} href={provider.url || '/platforms'} target="_blank" rel="noopener noreferrer" className="glass inline-flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-4 text-sm font-bold transition hover:border-brand-blue/60">
+                        {provider.logo && <img src={provider.logo} alt="" loading="lazy" className="h-8 w-8 rounded-full" />}
+                        {provider.name}
+                      </a>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-muted">Availability by country via TMDB/JustWatch. Platforms page and Where to download stay available.</p>
+                </div>
+              )}
               <p className="mt-5 text-xs text-muted">
                 {movie.source === 'tmdb'
                   ? 'Data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.'
@@ -277,6 +311,16 @@ export default function WesternMovieDetails() {
             ))}
           </div>
         </section>
+      )}
+      {related.length > 0 && (
+        <div className="mx-auto w-full max-w-[1200px] px-4 pb-16 pt-12 sm:px-6 lg:px-10">
+          <WesternRow
+            eyebrow="More like this"
+            title={`Related to ${movie.title}`}
+            description="Similar cartoon, DC and Marvel picks matched by real genres and ratings from the APIs."
+            items={related}
+          />
+        </div>
       )}
     </div>
   );

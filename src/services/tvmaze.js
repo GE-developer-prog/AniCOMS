@@ -72,6 +72,7 @@ export function normaliseShow(show) {
     rating: show.rating?.average || null,
     weight: show.weight || 0,
     network: show.webChannel?.name || show.network?.name || null,
+    origin: show.network?.country?.name || show.webChannel?.country?.name || null,
     image: show.image?.original || show.image?.medium || null,
     summary: (show.summary || '').replace(/<[^>]*>/g, '').trim(),
     officialSite: show.officialSite || null,

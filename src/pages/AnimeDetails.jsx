@@ -54,7 +54,7 @@ function SourceSection({ title, icon, sources, emptyText, illustration }) {
                   )}
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-bold">
-                      {platform?.name || source.platformId}
+                      {platform?.name || source.name || source.platformId}
                     </span>
                     <span className="block text-xs text-emerald-300">
                       <i className="fa-solid fa-badge-check mr-1" aria-hidden="true" />
@@ -127,7 +127,14 @@ export default function AnimeDetails() {
 
   useReveal([status]);
 
-  const sources = useMemo(() => getAnimeSources(id), [id]);
+  const sources = useMemo(() => {
+    const verified = getAnimeSources(id);
+    // AniList streaming links: title-specific, from the API itself.
+    const streaming = (anime?.externalLinks || [])
+      .filter((link) => link.type === 'STREAMING' && link.url)
+      .map((link) => ({ platformId: link.site, name: link.site, url: link.url }));
+    return { ...verified, watch: [...verified.watch, ...streaming] };
+  }, [id, anime]);
 
   if (status === 'loading') {
     return (
@@ -354,6 +361,7 @@ export default function AnimeDetails() {
           <MetaItem icon="fa-solid fa-clapperboard" label="Format" value={formatLabel(anime.format)} />
           <MetaItem icon="fa-solid fa-list-ol" label="Episodes" value={anime.episodes || null} />
           <MetaItem icon="fa-solid fa-signal" label="Status" value={statusLabel(anime.status, anime.nextAiringEpisode)} />
+          <MetaItem icon="fa-solid fa-earth-africa" label="Origin" value={anime.countryOfOrigin === 'JP' ? 'Japan' : anime.countryOfOrigin || null} />
           <MetaItem
             icon="fa-solid fa-building"
             label="Studio"

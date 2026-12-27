@@ -455,6 +455,8 @@ export async function fetchAnimeDetails(id) {
       favourites
       source
       studios(isMain: true) { nodes { name } }
+      externalLinks { site url type }
+      countryOfOrigin
       startDate { year month day }
       endDate { year month day }
       nextAiringEpisode { episode airingAt }
