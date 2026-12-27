@@ -3,7 +3,7 @@
    poster artwork cache-first, partner API GETs stale-while-revalidate so
    slow or bad internet still shows the last good data instantly while a
    fresh copy loads behind it. AniList POSTs are handled by the app cache. */
-const CACHE = 'anicoms-v2';
+const CACHE = 'anicoms-v3';
 const API_CACHE = 'anicoms-api-v1';
 const CORE = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
 const API_HOSTS = ['api.tvmaze.com', 'itunes.apple.com', 'api.themoviedb.org', 'api.rss2json.com'];
@@ -57,7 +57,7 @@ self.addEventListener('fetch', (event) => {
               caches.open(CACHE).then((cache) => cache.put(request, copy));
             }
             return response;
-          }),
+          }).catch(() => new Response('', { status: 504, statusText: 'Offline image' })),
       ),
     );
     return;
