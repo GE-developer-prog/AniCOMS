@@ -147,7 +147,7 @@ export async function searchWestern(query, { exactOnly = false } = {}) {
     // and spams the console. Short misspellings are covered by the
     // longest-word broad search above.
     const bestAfter = shows.reduce((max, show) => Math.max(max, score(show)), 0);
-    if (tokens.length >= 3 && tokens.length <= 4 && bestAfter < tokens.length) {
+    if (tokens.length >= 3 && tokens.length <= 4 && bestAfter < tokens.length && !/[;:]/.test(q) && !/\b(19|20)\d{2}\b/.test(q)) {
       try {
         const single = await getJson(`/singlesearch/shows?q=${encodeURIComponent(q)}&embed[]=nextepisode`);
         if (isAnimation(single)) merge([normaliseShow(single)]);
