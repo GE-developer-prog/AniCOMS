@@ -39,7 +39,7 @@ export default function WesternMovieDetails() {
         setMovie(data);
         setStatus('ready');
         const match = /^tmdb-(movie|tv)-(\d+)$/.exec(data.id || '');
-        if (match) fetchWatchProviders(match[1], match[2]).then((list) => alive && setProviders(list));
+        if (match) fetchWatchProviders(match[1], match[2], 'NG', data.title).then((list) => alive && setProviders(list));
         fetchWesternSections().then((sections) => {
           if (!alive) return;
           const pool = [...(sections.movies || []), ...sections.dc, ...sections.marvel, ...sections.hits]

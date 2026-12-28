@@ -186,7 +186,21 @@ export async function discoverTmdbAnimation(kind = 'popular') {
 
 
 /** Where to watch (legal providers by country) from TMDB/JustWatch. */
-export async function fetchWatchProviders(mediaType, id, country = 'NG') {
+const PROVIDER_SEARCH = {
+  Netflix: (q) => `https://www.netflix.com/search?q=${q}`,
+  'Disney Plus': (q) => `https://www.disneyplus.com/search?q=${q}`,
+  'Amazon Prime Video': (q) => `https://www.amazon.com/s?k=${q}&i=instant-video`,
+  'Apple TV Plus': (q) => `https://tv.apple.com/search?term=${q}`,
+  'Apple TV': (q) => `https://tv.apple.com/search?term=${q}`,
+  Max: (q) => `https://play.max.com/search?q=${q}`,
+  'HBO Max': (q) => `https://play.max.com/search?q=${q}`,
+  Hulu: (q) => `https://www.hulu.com/search?q=${q}`,
+  'Paramount Plus': (q) => `https://www.paramountplus.com/search/?q=${q}`,
+  Peacock: (q) => `https://www.peacocktv.com/search?q=${q}`,
+  Crunchyroll: (q) => `https://www.crunchyroll.com/search?q=${q}`,
+};
+
+export async function fetchWatchProviders(mediaType, id, country = 'NG', title = '') {
   if (!tmdbEnabled || !id) return [];
   try {
     const response = await fetch(`${API_BASE}/${mediaType}/${id}/watch/providers`, {
@@ -199,7 +213,7 @@ export async function fetchWatchProviders(mediaType, id, country = 'NG') {
     const seen = new Set();
     return [...(region.flatrate || []), ...(region.free || []), ...(region.ads || [])]
       .filter((p) => !seen.has(p.provider_id) && seen.add(p.provider_id))
-      .map((p) => ({ id: p.provider_id, name: p.provider_name, logo: tmdbImageUrl(p.logo_path, 'w92'), url: region.link || null }));
+      .map((p) => ({ id: p.provider_id, name: p.provider_name, logo: tmdbImageUrl(p.logo_path, 'w92'), url: (title && PROVIDER_SEARCH[p.provider_name]?.(encodeURIComponent(title))) || region.link || null }));
   } catch { return []; }
 }
 
@@ -223,6 +237,6 @@ export async function fetchWatchProvidersForSeries(title, year) {
       && item.original_language !== 'ja'
       && (!year || !item.first_air_date || item.first_air_date.slice(0, 4) === String(year)));
     if (matches.length !== 1) return [];
-    return fetchWatchProviders('tv', matches[0].id);
+    return fetchWatchProviders('tv', matches[0].id, 'NG', title);
   } catch { return []; }
 }

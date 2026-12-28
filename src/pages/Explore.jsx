@@ -431,7 +431,7 @@ export default function Explore() {
                 if (westernSort === 'oldest') return String(a.premiered || '9999').localeCompare(String(b.premiered || '9999'));
                 return (b.weight || 0) - (a.weight || 0);
               });
-            const selectClass = 'w-full rounded-2xl border border-white/10 bg-card px-4 py-3 text-sm font-bold outline-none focus:border-transparent';
+            const selectClass = 'w-full appearance-none rounded-2xl border border-white/10 bg-card px-4 py-3 text-sm font-bold text-white outline-none focus:border-transparent [&>option]:bg-[#171724] [&>option]:text-white';
             return (
               <>
                 <div className="glass mb-6 grid grid-cols-2 gap-4 rounded-[26px] p-5 lg:grid-cols-4">
