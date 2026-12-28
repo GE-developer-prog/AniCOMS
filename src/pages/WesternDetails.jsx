@@ -277,7 +277,7 @@ export default function WesternDetails() {
                   <div className="mt-3 flex flex-wrap gap-2.5">
                     {providers.map((provider) => (
                       <a key={provider.id} href={provider.url || '/platforms'} target="_blank" rel="noopener noreferrer" className="glass inline-flex items-center justify-center rounded-full p-1.5 transition hover:border-brand-blue/60" title={provider.name} aria-label={`Watch on ${provider.name}`}>
-                        {provider.logo && <img src={provider.logo} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-full object-cover" />}
+                        <img src={provider.logo} alt="" loading="lazy" onError={(event) => { event.currentTarget.closest('a')?.remove(); }} className="h-11 w-11 shrink-0 rounded-full object-cover" />
                       </a>
                     ))}
                   </div>

@@ -90,7 +90,7 @@ export default function MangaDetails() {
               return (
                 <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer" title={link.site} aria-label={`Read on ${link.site}`}
                   className="glass inline-flex items-center justify-center rounded-full p-1.5 transition hover:border-brand-blue/60">
-                  <img src={`https://www.google.com/s2/favicons?domain=${domain}&sz=128`} alt={link.site} loading="lazy" className="h-11 w-11 shrink-0 rounded-full object-cover" />
+                  <img src={`https://www.google.com/s2/favicons?domain=${domain}&sz=128`} alt={link.site} loading="lazy" onError={(event) => { event.currentTarget.closest('a')?.remove(); }} className="h-11 w-11 shrink-0 rounded-full object-cover" />
                 </a>
               );
             })}
