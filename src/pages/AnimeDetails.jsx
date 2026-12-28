@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import AnimeRow from '../components/AnimeRow.jsx';
+import StaffRow from '../components/StaffRow.jsx';
 import EpisodeCountdown from '../components/EpisodeCountdown.jsx';
 import { shareUrl } from '../utils/share.js';
 import { PosterArt } from '../components/AnimeCard.jsx';
@@ -524,6 +525,7 @@ export default function AnimeDetails() {
         )}
       </div>
 
+      <StaffRow people={(anime.staff?.edges || []).map((e) => ({ id: e.node?.id, name: e.node?.name?.full, role: e.role, image: e.node?.image?.large }))} />
       {relations.length > 0 && (
         <div className="mt-8">
           <AnimeRow

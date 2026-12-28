@@ -63,7 +63,7 @@ export async function searchTmdbAnimation(query) {
     return (data.results || [])
       .filter((item) => (item.media_type === 'movie' || item.media_type === 'tv')
         && (item.genre_ids || []).includes(16)
-        && item.original_language !== 'ja')
+        && item.original_language !== 'ja' && !(item.origin_country || []).includes('JP'))
       .map((item) => ({
         id: `tmdb-${item.media_type}-${item.id}`,
         tvmazeId: null,
@@ -101,7 +101,7 @@ export async function fetchTmdbDetails(mediaType, id) {
     if (!(item.genres || []).some((genre) => genre.id === 16)) return null;
     // Japanese-original animation is anime (AniList side), never a
     // western movie page — even from a hand-typed URL.
-    if (item.original_language === 'ja') return null;
+    if (item.original_language === 'ja' || (item.origin_country || []).includes('JP') || (item.production_countries || []).some((c) => c.iso_3166_1 === 'JP')) return null;
     const trailer = (item.videos?.results || []).find(
       (video) => video.site === 'YouTube' && video.type === 'Trailer' && video.official,
     ) || (item.videos?.results || []).find((video) => video.site === 'YouTube');
@@ -127,6 +127,10 @@ export async function fetchTmdbDetails(mediaType, id) {
       officialSite: `https://www.themoviedb.org/${mediaType}/${item.id}`,
       source: 'tmdb',
       trailerKey: trailer?.key || null,
+      crew: (item.credits?.crew || []).filter((person) => ['Director','Writer','Producer','Executive Producer','Creator','Screenplay'].includes(person.job)).slice(0, 12).map((person) => ({
+        id: person.id, name: person.name, role: person.job,
+        image: person.profile_path ? `${IMAGE_BASE}/w185${person.profile_path}` : null,
+      })),
       cast: (item.credits?.cast || []).slice(0, 12).map((person) => ({
         id: person.id,
         name: person.name,
@@ -159,7 +163,7 @@ export async function discoverTmdbAnimation(kind = 'popular') {
       const data = await response.json();
       const mediaType = path.includes('/discover/tv') ? 'tv' : 'movie';
       return (data.results || [])
-        .filter((item) => item.original_language !== 'ja' && item.poster_path)
+        .filter((item) => item.original_language !== 'ja' && !(item.origin_country || []).includes('JP') && item.poster_path)
         .map((item) => ({
           id: `tmdb-${mediaType}-${item.id}`,
           tvmazeId: null,
@@ -234,7 +238,7 @@ export async function fetchWatchProvidersForSeries(title, year) {
     const matches = (data.results || []).filter((item) =>
       norm(item.name) === norm(title)
       && (item.genre_ids || []).includes(16)
-      && item.original_language !== 'ja'
+      && item.original_language !== 'ja' && !(item.origin_country || []).includes('JP')
       && (!year || !item.first_air_date || item.first_air_date.slice(0, 4) === String(year)));
     if (matches.length !== 1) return [];
     return fetchWatchProviders('tv', matches[0].id, 'NG', title);

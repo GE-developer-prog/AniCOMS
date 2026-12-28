@@ -15,6 +15,8 @@ import { useOnline } from './context/AppProviders.jsx';
 const Home = lazy(() => import('./pages/Home.jsx'));
 const Explore = lazy(() => import('./pages/Explore.jsx'));
 const AnimeMovies = lazy(() => import('./pages/AnimeMovies.jsx'));
+const Manga = lazy(() => import('./pages/Manga.jsx'));
+const MangaDetails = lazy(() => import('./pages/MangaDetails.jsx'));
 const AnimeDetails = lazy(() => import('./pages/AnimeDetails.jsx'));
 const Recommendations = lazy(() => import('./pages/Recommendations.jsx'));
 const Trailers = lazy(() => import('./pages/Trailers.jsx'));
@@ -119,6 +121,8 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/explore" element={<Explore />} />
             <Route path="/movies" element={<AnimeMovies />} />
+            <Route path="/manga" element={<Manga />} />
+            <Route path="/manga/:id" element={<MangaDetails />} />
             <Route path="/anime/:id" element={<AnimeDetails />} />
             <Route path="/recommendations" element={<Recommendations />} />
             <Route path="/trailers" element={<Trailers />} />

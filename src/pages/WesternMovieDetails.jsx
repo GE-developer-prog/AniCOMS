@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { shareUrl } from '../utils/share.js';
 import { EmptyState } from '../components/States.jsx';
+import StaffRow from '../components/StaffRow.jsx';
 import { useTrailer } from '../components/TrailerModal.jsx';
 import { fetchPartnerMovie, fetchWesternSections, fetchWesternTrailer } from '../services/tvmaze.js';
 import WesternRow from '../components/WesternRow.jsx';
@@ -134,11 +135,11 @@ export default function WesternMovieDetails() {
           </button>
           <div className="mt-7 flex flex-col gap-7 sm:flex-row">
             {movie.image && (
-              <div className="flex shrink-0 items-end gap-5">
+              <div className="flex shrink-0 items-start gap-5">
                 <img
                   src={movie.image}
                   alt={`${movie.title} poster`}
-                  className="w-36 rounded-[24px] object-cover shadow-glow-purple ring-1 ring-white/25 sm:w-52"
+                  className="aspect-[2/3] w-36 rounded-[24px] object-cover shadow-glow-purple ring-1 ring-white/25 sm:w-52"
                 />
                 {movie.rating && (
                   <div className="pb-2 text-center">
@@ -311,6 +312,7 @@ export default function WesternMovieDetails() {
           </div>
         </section>
       )}
+      <StaffRow people={movie.crew || []} />
       {related.length > 0 && (
         <div className="mx-auto w-full max-w-[1200px] px-4 pb-16 pt-12 sm:px-6 lg:px-10">
           <WesternRow

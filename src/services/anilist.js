@@ -299,6 +299,7 @@ export async function fetchHomeSections() {
     `query {
       ${page('trending', 'sort: TRENDING_DESC', 10, MEDIA_FIELDS)}
       ${page('popular', 'sort: POPULARITY_DESC')}
+      ${page('popularWithFans', 'sort: FAVOURITES_DESC')}
       ${page('topRated', 'sort: SCORE_DESC')}
     }`,
     `query {
@@ -309,7 +310,7 @@ export async function fetchHomeSections() {
     `query {
       ${page('movies', 'format: MOVIE, sort: POPULARITY_DESC')}
       ${page('series', 'format_in: [TV, TV_SHORT, ONA], sort: POPULARITY_DESC')}
-      ${page('recent', `startDate_greater: ${(year - 2) * 10000 + 101}, sort: START_DATE_DESC`)}
+      ${page('recent', `startDate_greater: ${year * 10000 + 101}, startDate_lesser: ${year * 10000 + 1231}, status_in: [RELEASING, FINISHED], sort: START_DATE_DESC`)}
       ${page('hiddenGems', 'averageScore_greater: 78, popularity_lesser: 60000, sort: SCORE_DESC')}
     }`,
     `query {
@@ -319,6 +320,8 @@ export async function fetchHomeSections() {
       ${genreRow('comedy', 'Comedy')}
     }`,
     `query {
+      shounenArt: Page(page: 1, perPage: 3) { media(type: ANIME, isAdult: false, tag: "Shounen", sort: POPULARITY_DESC) { ${MEDIA_FIELDS} } }
+      isekaiArt: Page(page: 1, perPage: 3) { media(type: ANIME, isAdult: false, tag: "Isekai", sort: POPULARITY_DESC) { ${MEDIA_FIELDS} } }
       ${genreRow('fantasy', 'Fantasy')}
       ${genreRow('sciFi', 'Sci-Fi')}
       ${genreRow('psychological', 'Psychological')}
@@ -336,7 +339,7 @@ export async function fetchHomeSections() {
     } else if (!firstError) firstError = result.reason;
   }
   if (!sections.trending?.length && firstError) throw firstError;
-  if (sections.airingNow) sections.airingNow = sections.airingNow.filter((m) => m.nextAiringEpisode);
+  if (sections.airingNow) sections.airingNow = sections.airingNow.filter((m) => m.nextAiringEpisode && m.nextAiringEpisode.airingAt * 1000 - Date.now() <= 31 * 86400000);
   return sections;
 }
 
@@ -467,6 +470,9 @@ export async function fetchAnimeDetails(id) {
           voiceActors(language: JAPANESE) { id name { full } image { large } }
         }
       }
+      staff(perPage: 12) {
+        edges { role node { id name { full } image { large } } }
+      }
       relations {
         edges {
           relationType(version: 2)
@@ -545,3 +551,90 @@ export const ANIME_FORMATS = [
   { value: 'ONA', label: 'ONA' },
   { value: 'SPECIAL', label: 'Special' },
 ];
+
+
+/** Manga sections from AniList (type MANGA) — trending/popular/coming
+ * soon/popular with fans/recent/airing now, same accuracy rules. */
+export async function fetchMangaSections() {
+  const year = new Date().getFullYear();
+  const query = `query {
+    trending: Page(page: 1, perPage: 14) { media(type: MANGA, isAdult: false, sort: TRENDING_DESC) { ${MEDIA_FIELDS} } }
+    popular: Page(page: 1, perPage: 14) { media(type: MANGA, isAdult: false, sort: POPULARITY_DESC) { ${MEDIA_FIELDS} } }
+    popularWithFans: Page(page: 1, perPage: 14) { media(type: MANGA, isAdult: false, sort: FAVOURITES_DESC) { ${MEDIA_FIELDS} } }
+    comingSoon: Page(page: 1, perPage: 14) { media(type: MANGA, isAdult: false, status: NOT_YET_RELEASED, sort: POPULARITY_DESC) { ${MEDIA_FIELDS} } }
+    recent: Page(page: 1, perPage: 14) { media(type: MANGA, isAdult: false, startDate_greater: ${year * 10000 + 101}, startDate_lesser: ${year * 10000 + 1231}, status_in: [RELEASING, FINISHED], sort: START_DATE_DESC) { ${MEDIA_FIELDS} } }
+    airingNow: Page(page: 1, perPage: 14) { media(type: MANGA, isAdult: false, status: RELEASING, sort: TRENDING_DESC) { ${MEDIA_FIELDS} } }
+  }`;
+  const data = await gql(query, {}, { priority: 'low' });
+  const sections = {};
+  for (const [key, value] of Object.entries(data)) sections[key] = value?.media || [];
+  return sections;
+}
+
+
+/** Light novels from AniList (type MANGA, format NOVEL). */
+export async function fetchNovelSections() {
+  const year = new Date().getFullYear();
+  const base = 'type: MANGA, format: NOVEL, isAdult: false';
+  const query = `query {
+    trending: Page(page: 1, perPage: 14) { media(${base}, sort: TRENDING_DESC) { ${MEDIA_FIELDS} } }
+    popular: Page(page: 1, perPage: 14) { media(${base}, sort: POPULARITY_DESC) { ${MEDIA_FIELDS} } }
+    popularWithFans: Page(page: 1, perPage: 14) { media(${base}, sort: FAVOURITES_DESC) { ${MEDIA_FIELDS} } }
+    comingSoon: Page(page: 1, perPage: 14) { media(${base}, status: NOT_YET_RELEASED, sort: POPULARITY_DESC) { ${MEDIA_FIELDS} } }
+    recent: Page(page: 1, perPage: 14) { media(${base}, startDate_greater: ${year * 10000 + 101}, startDate_lesser: ${year * 10000 + 1231}, status_in: [RELEASING, FINISHED], sort: START_DATE_DESC) { ${MEDIA_FIELDS} } }
+    airingNow: Page(page: 1, perPage: 14) { media(${base}, status: RELEASING, sort: TRENDING_DESC) { ${MEDIA_FIELDS} } }
+  }`;
+  const data = await gql(query, {}, { priority: 'low' });
+  const sections = {};
+  for (const [key, value] of Object.entries(data)) sections[key] = value?.media || [];
+  return sections;
+}
+
+
+export async function fetchMangaDetails(id) {
+  const query = `query ($id: Int) {
+    Media(id: $id, type: MANGA) {
+      ${MEDIA_WITH_TAGS}
+      chapters volumes countryOfOrigin
+      externalLinks { site url type }
+      startDate { year month day }
+      characters(sort: ROLE, perPage: 12) {
+        edges { role node { id name { full } image { large } } }
+      }
+      staff(perPage: 12) {
+        edges { role node { id name { full } image { large } } }
+      }
+      recommendations(sort: RATING_DESC, perPage: 12) {
+        nodes { mediaRecommendation { ${MEDIA_FIELDS} } }
+      }
+      relations {
+        edges { relationType node { id type format title { romaji english } coverImage { large } } }
+      }
+    }
+  }`;
+  const data = await gql(query, { id: Number(id) });
+  return data?.Media || null;
+}
+
+
+export async function searchManga(search, perPage = 5) {
+  if (!search?.trim()) return [];
+  const query = `query ($search: String, $perPage: Int) {
+    Page(page: 1, perPage: $perPage) {
+      media(type: MANGA, isAdult: false, search: $search, sort: [SEARCH_MATCH]) {
+        id title { romaji english native }
+        coverImage { extraLarge large } averageScore format status countryOfOrigin
+        startDate { year } genres
+      }
+    }
+  }`;
+  const data = await gql(query, { search: search.trim(), perPage }, { priority: 'high' });
+  return data?.Page?.media || [];
+}
+
+export function mangaKindLabel(item) {
+  if (item?.format === 'NOVEL') return 'Novel';
+  if (item?.countryOfOrigin === 'KR') return 'Manhwa';
+  if (item?.countryOfOrigin === 'CN' || item?.countryOfOrigin === 'TW') return 'Manhua';
+  return 'Manga';
+}

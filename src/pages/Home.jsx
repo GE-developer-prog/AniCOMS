@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import HeroSection from '../components/HeroSection.jsx';
 import AnimeRow from '../components/AnimeRow.jsx';
 import { HeroSkeleton, SkeletonRow } from '../components/States.jsx';
-import { fetchByGenres, fetchHomeSections } from '../services/anilist.js';
+import { fetchByGenres, fetchHomeSections, fetchMangaSections, fetchNovelSections } from '../services/anilist.js';
 import { fallbackSections } from '../data/fallbackAnime.js';
 import { useOnline, useToast, useWatchlist } from '../context/AppProviders.jsx';
 import { useReveal } from '../hooks/useReveal.js';
@@ -14,6 +14,7 @@ import { fetchAnimeNews } from '../services/news.js';
 import WesternRow from '../components/WesternRow.jsx';
 import AnimatedFilmsRow from '../components/AnimatedFilmsRow.jsx';
 import HighestRatedRow from '../components/HighestRatedRow.jsx';
+import PopularWithFansRow from '../components/PopularWithFansRow.jsx';
 import WesternHero from '../components/WesternHero.jsx';
 import { fetchWesternSections } from '../services/tvmaze.js';
 
@@ -91,6 +92,8 @@ export default function Home() {
   const [offlinePreview, setOfflinePreview] = useState(false);
   const [news, setNews] = useState([]);
   const [western, setWestern] = useState(null);
+  const [manga, setManga] = useState(null);
+  const [novels, setNovels] = useState(null);
   const [westernNews, setWesternNews] = useState([]);
   const { favouriteGenres, quizPreferences } = useWatchlist();
   const { isOnline } = useOnline();
@@ -147,6 +150,16 @@ export default function Home() {
   }, [loadWestern]);
 
   useAutoRefresh(loadWestern);
+  const loadManga = useCallback(() => {
+    // Delayed + sequential so manga/novel never burst AniList's
+    // rate limit alongside the Home anime chunks.
+    setTimeout(() => {
+      fetchMangaSections().then(setManga).catch(() => {})
+        .finally(() => fetchNovelSections().then(setNovels).catch(() => {}));
+    }, 4000);
+  }, []);
+  useEffect(loadManga, [loadManga]);
+  useAutoRefresh(loadManga);
 
   useEffect(() => {
     fetchAnimeNews(3)
@@ -227,6 +240,7 @@ export default function Home() {
       {ROWS.slice(1, 5).map(([key, title, description, ranked]) => (
         <AnimeRow key={key} title={title} description={description} items={sections[key]} ranked={ranked} />
       ))}
+      <PopularWithFansRow anime={sections.popularWithFans} western={western?.topRated || western?.trending || []} />
 
       <section className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10">
         <SectionHeading
@@ -249,9 +263,10 @@ export default function Home() {
             ['Drama', 'Feel Everything', 'text-indigo-300'],
             ['Thriller', 'Edge of Seat', 'text-purple-300'],
           ].map(([genre, mood, moodClass]) => {
-            const art = Object.values(sections || {})
-              .flat()
-              .find((item) => (item?.genres?.includes(genre) || item?.tags?.some((tag) => tag.name === genre)) && (item.bannerImage || item.coverImage?.extraLarge));
+            const artPool = genre === 'Shounen' ? sections?.shounenArt : genre === 'Isekai' ? sections?.isekaiArt : null;
+            const art = (artPool || []).find((item) => item.bannerImage || item.coverImage?.extraLarge)
+              || Object.values(sections || {}).flat()
+                .find((item) => (item?.genres?.includes(genre) || item?.tags?.some((tag) => tag.name === genre)) && (item.bannerImage || item.coverImage?.extraLarge));
             return (
               <Link
                 key={genre}
@@ -446,6 +461,21 @@ export default function Home() {
           </div>
         </section>
       )}
+
+      {manga?.trending?.length > 0 && (
+        <section className="mx-auto w-full max-w-[1440px] px-4 pt-4 sm:px-6 lg:px-10">
+          <SectionHeading eyebrow="Manga, Comics & Novels" title="Manga Spotlight" description="Trending manga hero and rows from AniList — full page at Manga." />
+        </section>
+      )}
+      {manga?.trending?.length > 0 && <HeroSection items={manga.trending} />}
+      {manga && [['trending','Trending Manga',true],['popular','Popular Manga',true],['popularWithFans','Popular with Fans — Manga',true],['airingNow','Airing Now — Manga'],['recent','Recently Released Manga'],['comingSoon','Coming Soon Manga']].map(([key,title,ranked]) => (
+        <AnimeRow key={key} title={title} description="Live from AniList manga data" items={manga[key]} ranked={ranked} />
+      ))}
+
+      {novels?.trending?.length > 0 && <HeroSection items={novels.trending} />}
+      {novels && [['trending','Trending Novels',true],['popular','Popular Novels',true],['popularWithFans','Popular with Fans — Novels',true],['airingNow','Airing Now — Novels'],['recent','Recently Released Novels'],['comingSoon','Coming Soon Novels']].map(([key,title,ranked]) => (
+        <AnimeRow key={key} title={title} description="Light novels live from AniList" items={novels[key]} ranked={ranked} />
+      ))}
 
       <QuizBanner />
 

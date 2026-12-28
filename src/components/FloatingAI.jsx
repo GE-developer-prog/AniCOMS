@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LogoMark } from './Logo.jsx';
 import { PosterArt } from './AnimeCard.jsx';
 import { useAlert, useOnline, useTheme, useToast, useWatchlist } from '../context/AppProviders.jsx';
-import { fetchByGenres, fetchAnimeDetails, fetchRecommendationPool, searchAnime, ANIME_GENRES, ANIME_TAGS } from '../services/anilist.js';
+import { fetchByGenres, fetchAnimeDetails, fetchRecommendationPool, fetchMangaSections, fetchNovelSections, searchAnime, searchManga, mangaKindLabel, ANIME_GENRES, ANIME_TAGS } from '../services/anilist.js';
 import { fetchWesternSections, searchWestern, westernShowPath } from '../services/tvmaze.js';
 import { fallbackAnime } from '../data/fallbackAnime.js';
 import { animeTitle, classNames, scoreLabel } from '../utils/format.js';
@@ -325,6 +325,51 @@ export default function FloatingAI() {
       const likeMatch = text.match(/(?:like|similar to)\s+(.+?)(?:\s+(?:anime|cartoon))?$/i);
       const isWesternAsk = has('western', 'cartoon', 'dc', 'marvel');
 
+      const isMangaAsk = has('manga', 'manhwa', 'manhua', 'novel', 'comic');
+
+      // Live knowledge: trending / popular / recent / airing / coming
+      // soon across AniList, TVmaze, iTunes and TMDB.
+      const liveKind = has('trending', 'on fire', 'hot now') ? 'trending'
+        : has('popular with fans', 'fan favourite', 'fan favorite') ? 'popularWithFans'
+        : has('recent', 'just released', 'new release', 'this year') ? 'recent'
+        : has('airing', 'releasing now') ? 'airing'
+        : has('coming soon', 'upcoming') ? 'comingSoon'
+        : has('popular') ? 'popular' : null;
+      if (liveKind && isOnline) {
+        if (isMangaAsk) {
+          const sections = await (has('novel') ? fetchNovelSections() : fetchMangaSections()).catch(() => null);
+          const pool = sections?.[liveKind === 'airing' ? 'airingNow' : liveKind] || [];
+          if (pool.length) return sendAnimePicks(pool, `${liveKind === 'trending' ? 'Trending' : liveKind} ${has('novel') ? 'novels' : 'manga/manhwa'} live from AniList right now:`);
+        } else if (isWesternAsk) {
+          const sections = await fetchWesternSections().catch(() => null);
+          const map = { trending: sections?.heroTrending, popular: sections?.trending, popularWithFans: sections?.topRated, recent: sections?.recentWestern, airing: sections?.airing, comingSoon: [...(sections?.dcComingSoon || []), ...(sections?.marvelComingSoon || []), ...(sections?.moviesComingSoon || [])] };
+          const pool = map[liveKind] || [];
+          if (pool.length) return sendWesternPicks(pool, `${liveKind} western/DC/Marvel live from TVmaze + iTunes + TMDB right now:`);
+        } else {
+          const sections = await fetchHomeSections().catch(() => null);
+          const map = { trending: sections?.trending, popular: sections?.popular, popularWithFans: sections?.popularWithFans, recent: sections?.recent, airing: sections?.airingNow, comingSoon: sections?.comingSoon };
+          const pool = map[liveKind] || [];
+          if (pool.length) return sendAnimePicks(pool, `${liveKind} anime live from AniList right now:`);
+        }
+      }
+      if (wantsRec && isMangaAsk) {
+        const sections = isOnline
+          ? await (has('novel') ? fetchNovelSections() : fetchMangaSections()).catch(() => null)
+          : null;
+        let pool = sections ? [...(sections.trending || []), ...(sections.popular || []), ...(sections.popularWithFans || [])] : [];
+        pool = pool.filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i);
+        if (traits.length) {
+          const scored = pool
+            .map((a) => ({ a, hits: traits.filter((trait) => (a.genres || []).includes(trait)).length }))
+            .filter((e) => e.hits > 0)
+            .sort((x, y) => y.hits - x.hits)
+            .map((e) => e.a);
+          if (scored.length) pool = scored;
+        }
+        if (pool.length) return sendAnimePicks(pool, `${has('novel') ? 'Novel' : 'Manga/manhwa'} picks live from AniList${traits.length ? ` with ${traits.join(' + ')}` : ''}:`);
+        return reply('I could not fetch manga right now — try again in a moment.', { actions: [{ label: 'Open Manga & Novels', to: '/manga' }] });
+      }
+
       if (wantsRec && likeMatch && !isWesternAsk) {
         const title = likeMatch[1].replace(/[?.!]+$/, '').trim();
         const found = isOnline ? await searchAnime(title, 3).catch(() => []) : [];
@@ -394,15 +439,20 @@ export default function FloatingAI() {
       // Title search (live)
       const searchMatch = text.match(/^(?:search|find|look up|show me)\s+(?:for\s+)?(.+)$/i);
       if (searchMatch) {
-        const query = searchMatch[1].replace(/\s+anime$/i, '').trim();
-        const [live, western] = isOnline
-          ? await Promise.all([searchAnime(query, 6).catch(() => []), searchWestern(query).catch(() => [])])
-          : [[], []];
-        const results = live.length
+        const kindWord = /\s+(manga|manhwa|manhua|novel)s?$/i.test(searchMatch[1]);
+        const query = searchMatch[1].replace(/\s+(anime|manga|manhwa|manhua|novel)s?$/i, '').trim();
+        const [live, western, reading] = isOnline
+          ? await Promise.all([searchAnime(query, 6).catch(() => []), searchWestern(query).catch(() => []), searchManga(query, 6).catch(() => [])])
+          : [[], [], []];
+        const animeResults = live.length
           ? live
           : fallbackAnime.filter((anime) =>
               animeTitle(anime).toLowerCase().includes(query.toLowerCase()),
             );
+        // "find X manga" leads with reading results; a plain title search
+        // shows anime first, then manga/novel/manhwa — each card carries
+        // its own format, so the kind is never mixed up.
+        const results = kindWord ? [...reading, ...animeResults] : [...animeResults, ...reading];
         if (!results.length && western.length) {
           return reply(`Found western animation for “${query}”: ${western.slice(0, 4).map((s) => s.title).join(', ')}.`, {
             actions: western.slice(0, 3).map((s) => ({ label: s.title, to: westernShowPath(s) })),
@@ -413,7 +463,8 @@ export default function FloatingAI() {
             actions: [{ label: 'Open Explore', to: '/explore' }],
           });
         }
-        return reply(`Here is what I found for “${query}”:`, { animeList: results.slice(0, 4) });
+        const tagged = results.slice(0, 6).map((item) => `${animeTitle(item)} (${['MANGA','NOVEL','ONE_SHOT'].includes(item.format) ? mangaKindLabel(item) : 'Anime'})`).join(', ');
+        return reply(`Here is what I found for “${query}”: ${tagged}. Tap a card to open its show page.`, { animeList: results.slice(0, 6) });
       }
 
       if (has('hello', 'hi', 'hey', 'yo')) {

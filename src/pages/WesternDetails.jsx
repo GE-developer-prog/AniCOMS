@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EmptyState } from '../components/States.jsx';
-import { fetchEpisodeCounts, fetchNextEpisode, fetchWesternCast, fetchWesternSections, fetchWesternShow, fetchWesternTrailer } from '../services/tvmaze.js';
+import StaffRow from '../components/StaffRow.jsx';
+import { fetchEpisodeCounts, fetchNextEpisode, fetchWesternCast, fetchWesternCrew, fetchWesternSections, fetchWesternShow, fetchWesternTrailer } from '../services/tvmaze.js';
 import WesternRow from '../components/WesternRow.jsx';
 import { useTrailer } from '../components/TrailerModal.jsx';
 import { useToast, useWatchlist } from '../context/AppProviders.jsx';
@@ -14,6 +15,7 @@ export default function WesternDetails() {
   const navigate = useNavigate();
   const [show, setShow] = useState(null);
   const [cast, setCast] = useState([]);
+  const [crew, setCrew] = useState([]);
   const [next, setNext] = useState(null);
   const [counts, setCounts] = useState(null);
   const [related, setRelated] = useState([]);
@@ -38,6 +40,7 @@ export default function WesternDetails() {
         setShow(data);
         setStatus('ready');
         fetchWatchProvidersForSeries(data.title, data.year).then((list) => alive && setProviders(list));
+        fetchWesternCrew(data.tvmazeId).then((list) => alive && setCrew(list));
         const [people, episode, episodeCounts] = await Promise.all([
           fetchWesternCast(data.tvmazeId),
           fetchNextEpisode(data),
@@ -147,11 +150,11 @@ export default function WesternDetails() {
           </button>
           <div className="mt-7 flex flex-col gap-7 sm:flex-row" data-reveal>
             {show.image && (
-              <div className="flex shrink-0 items-end gap-5">
+              <div className="flex shrink-0 items-start gap-5">
                 <img
                   src={show.image}
                   alt={`${show.title} poster`}
-                  className="w-36 rounded-[24px] object-cover shadow-glow-purple ring-1 ring-white/25 sm:w-52"
+                  className="aspect-[2/3] w-36 rounded-[24px] object-cover shadow-glow-purple ring-1 ring-white/25 sm:w-52"
                 />
                 {show.rating && (
                   <div className="pb-2 text-center">
@@ -363,6 +366,7 @@ export default function WesternDetails() {
           </div>
         </section>
       )}
+      <StaffRow people={crew} />
       {related.length > 0 && (
         <div className="mx-auto w-full max-w-[1200px] px-4 pb-16 pt-12 sm:px-6 lg:px-10">
           <WesternRow

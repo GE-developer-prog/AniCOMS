@@ -58,13 +58,23 @@ function findNewsImage(headline, source) {
     try {
       // Western news (Cartoon Brew) also carries no pictures in its feed, so
       // match the headline to the show on TVmaze and use its real poster.
+      const title = candidateTitle(headline);
+      const shorter = title.split(/[:\-–]/)[0].trim();
+      const attempts = [...new Set([title, shorter, title.split(' ').slice(0, 4).join(' ')])].filter((x) => x.length >= 3);
       if (source === 'Cartoon Brew') {
-        const shows = await searchWestern(candidateTitle(headline));
-        return shows?.[0]?.image || null;
+        for (const attempt of attempts) {
+          const shows = await searchWestern(attempt);
+          if (shows?.[0]?.image) return shows[0].image;
+        }
+        return null;
       }
-      const results = await searchAnime(candidateTitle(headline), 3);
-      const first = results?.[0];
-      return first?.bannerImage || first?.coverImage?.extraLarge || first?.coverImage?.large || null;
+      for (const attempt of attempts) {
+        const results = await searchAnime(attempt, 3);
+        const first = results?.[0];
+        const art = first?.bannerImage || first?.coverImage?.extraLarge || first?.coverImage?.large;
+        if (art) return art;
+      }
+      return null;
     } catch {
       return null;
     }

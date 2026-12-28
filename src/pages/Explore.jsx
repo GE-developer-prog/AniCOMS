@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import AnimeCard from '../components/AnimeCard.jsx';
 import { FilterPanel, SearchBar } from '../components/SearchAndFilters.jsx';
 import { EmptyState, ErrorState, SectionHeading, SkeletonGrid } from '../components/States.jsx';
-import { fetchExplore, searchAnime } from '../services/anilist.js';
+import { fetchExplore, searchAnime, searchManga, mangaKindLabel } from '../services/anilist.js';
 import { Link } from 'react-router-dom';
 import { animeTitle } from '../utils/format.js';
 import { fallbackAnime } from '../data/fallbackAnime.js';
@@ -117,7 +117,7 @@ export default function Explore() {
     const request = query
       ? searchWestern(query)
       : fetchWesternSections().then((sections) => {
-          const merged = [...sections.hits, ...sections.dc, ...sections.marvel, ...(sections.movies || [])];
+          const merged = [...sections.hits, ...sections.dc, ...sections.marvel, ...(sections.trending || []), ...(sections.topRated || []), ...(sections.recentWestern || []), ...(sections.comingSoon || []), ...(sections.dcComingSoon || []), ...(sections.marvelComingSoon || []), ...(sections.airing || []), ...(sections.popularThisSeason || []), ...(sections.heroTrending || []), ...(sections.movies || []), ...(sections.moviesComingSoon || [])];
           return merged.filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i);
         });
     const timer = setTimeout(() => {
@@ -149,9 +149,10 @@ export default function Explore() {
     }
     let alive = true;
     const timer = setTimeout(async () => {
-      const [animeResults, westernResults] = await Promise.allSettled([
+      const [animeResults, westernResults, mangaResults] = await Promise.allSettled([
         media === 'western' ? Promise.resolve([]) : searchAnime(query, 5),
         media === 'anime' ? Promise.resolve([]) : searchWestern(query),
+        searchManga(query, 5),
       ]);
       if (!alive) return;
       const anime = animeResults.status === 'fulfilled'
@@ -174,7 +175,17 @@ export default function Explore() {
             show,
           }))
         : [];
-      setSuggestions([...anime, ...westernShows].slice(0, 8));
+      const manga = mangaResults.status === 'fulfilled'
+        ? mangaResults.value.map((a) => ({
+            key: `manga-${a.id}`,
+            kind: mangaKindLabel(a),
+            title: animeTitle(a),
+            meta: [a.startDate?.year, a.format].filter(Boolean).join(' · '),
+            image: a.coverImage?.large || a.coverImage?.extraLarge,
+            to: `/manga/${a.id}`,
+          }))
+        : [];
+      setSuggestions([...anime, ...westernShows, ...manga].slice(0, 12));
       setShowSuggestions(true);
     }, 300);
     return () => {
@@ -469,12 +480,12 @@ export default function Explore() {
                     </select>
                   </label>
                 </div>
-                <p className="mb-4 text-sm text-muted">Showing <strong className="text-white">{Math.min(filtered.length, 24)}</strong> of <strong className="text-white">{filtered.length}</strong> western titles</p>
+                <p className="mb-4 text-sm text-muted">Showing <strong className="text-white">{Math.min(filtered.length, 48)}</strong> of <strong className="text-white">{filtered.length}</strong> western titles</p>
                 {filtered.length === 0 ? (
                   <EmptyState title="No western titles match" message="Try another genre, status or year." actionLabel="Clear western filters" onAction={() => { setWesternGenre(''); setWesternStatusFilter('all'); setWesternYear('any'); }} />
                 ) : (
             <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-              {filtered.slice(0, 24).map((show) => (
+              {filtered.slice(0, 48).map((show) => (
                 <WesternCard key={show.id} show={show} className="w-full sm:w-full lg:w-full" />
               ))}
             </div>

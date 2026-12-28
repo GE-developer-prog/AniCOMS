@@ -79,6 +79,7 @@ export function normaliseShow(show) {
     tvmazeUrl: show.url,
     nextEpisodeUrl: show._links?.nextepisode?.href || null,
     nextEpisodeAirdate: show._embedded?.nextepisode?.airdate || null,
+    previousEpisodeAirdate: show._embedded?.previousepisode?.airdate || null,
   };
 }
 
@@ -95,7 +96,7 @@ export function isAiringNow(show) {
 }
 
 async function broadSearch(q) {
-  const results = await getJson(`/search/shows?q=${encodeURIComponent(q)}&embed[]=nextepisode`);
+  const results = await getJson(`/search/shows?q=${encodeURIComponent(q)}&embed[]=nextepisode&embed[]=previousepisode`);
   return results.map((r) => r.show).filter(isAnimation).map(normaliseShow);
 }
 
@@ -148,9 +149,9 @@ export async function searchWestern(query, { exactOnly = false } = {}) {
     // and spams the console. Short misspellings are covered by the
     // longest-word broad search above.
     const bestAfter = shows.reduce((max, show) => Math.max(max, score(show)), 0);
-    if (tokens.length >= 3 && tokens.length <= 4 && bestAfter < tokens.length && !/[;:]/.test(q) && !/\b(19|20)\d{2}\b/.test(q)) {
+    if (tokens.length >= 3 && tokens.length <= 4 && bestAfter < tokens.length && !/[;:]/.test(q) && !/\b(19|20)\d{2}\b/.test(q) && !/\b(oscar|shortlist|interview|interviews|festival|award|awards|announces|reveals|trailer|review)\b/i.test(q)) {
       try {
-        const single = await getJson(`/singlesearch/shows?q=${encodeURIComponent(q)}&embed[]=nextepisode`);
+        const single = await getJson(`/singlesearch/shows?q=${encodeURIComponent(q)}&embed[]=nextepisode&embed[]=previousepisode`);
         if (isAnimation(single)) merge([normaliseShow(single)]);
       } catch { /* fuzzy single-search found nothing */ }
     }
@@ -315,7 +316,7 @@ export async function fetchWesternSections() {
     moviesComingSoon = filmPool
       .filter((m) => m.premiered && m.premiered > today)
       .sort((a, b) => a.premiered.localeCompare(b.premiered))
-      .slice(0, 14);
+      .slice(0, 48);
   } catch { movies = []; moviesComingSoon = []; catalogueSeries = []; }
   const seriesPool = [...dc, ...marvel, ...hits, ...catalogueSeries]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i);
@@ -333,17 +334,19 @@ export async function fetchWesternSections() {
     (show.premiered && show.premiered > today) ||
     (show.status === 'Running' && show.nextEpisodeAirdate &&
       (new Date(show.nextEpisodeAirdate) - new Date()) / 86400000 > 21);
-  const comingSoon = seriesPool.filter(isComingSoon).slice(0, 14);
+  const comingSoon = seriesPool.filter(isComingSoon).slice(0, 48);
   const byRating = (list) =>
     [...list].filter((show) => show.rating).sort((a, b) => b.rating - a.rating).slice(0, 14);
   // Recent releases: real premiere/release dates from all 3 partners
   // (TVmaze series + iTunes/TMDB movies), already out, newest first.
   const twoYearsAgo = new Date(Date.now() - 730 * 86400000).toISOString().slice(0, 10);
+  const thisYear = `${new Date().getFullYear()}-01-01`;
+  const recentDate = (s) => [s.previousEpisodeAirdate, s.premiered].filter(Boolean).sort().at(-1);
   const recentWestern = [...seriesPool, ...movies]
     .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-    .filter((s) => s.premiered && s.premiered <= today && s.premiered >= twoYearsAgo)
+    .filter((s) => { const d = recentDate(s); return d && d <= today && d >= thisYear; })
     .filter((s) => !(s.genres || []).includes('Anime'))
-    .sort((a, b) => b.premiered.localeCompare(a.premiered))
+    .sort((a, b) => recentDate(b).localeCompare(recentDate(a)))
     .slice(0, 14);
   // Western hero trending: all 3 partners merged (TVmaze DC/Marvel/
   // hits + iTunes/TMDB animated movies), airing first, then a score
@@ -377,8 +380,8 @@ export async function fetchWesternSections() {
   return {
     dc, marvel, hits: [...hits, ...catalogueSeries.filter((s) => !hits.some((h) => h.id === s.id))], topRated, airing, trending, comingSoon, moviesComingSoon, movies,
     recentWestern, heroTrending, popularThisSeason,
-    dcComingSoon: dc.filter(isComingSoon).slice(0, 14),
-    marvelComingSoon: marvel.filter(isComingSoon).slice(0, 14),
+    dcComingSoon: dc.filter(isComingSoon).slice(0, 48),
+    marvelComingSoon: marvel.filter(isComingSoon).slice(0, 48),
     dcTopRated: byRating(dc),
     marvelTopRated: byRating(marvel),
   };
@@ -524,4 +527,17 @@ export async function fetchEpisodeCounts(showId) {
       dropped: episodes.filter((e) => e.airdate && e.airdate <= today).length,
     };
   } catch { return null; }
+}
+
+
+export async function fetchWesternCrew(showId) {
+  try {
+    const response = await fetch(`${API}/shows/${showId}/crew`);
+    if (!response.ok) return [];
+    const data = await response.json();
+    return data.slice(0, 12).map((entry) => ({
+      id: entry.person?.id, name: entry.person?.name, role: entry.type,
+      image: entry.person?.image?.medium || null,
+    })).filter((person) => person.name);
+  } catch { return []; }
 }

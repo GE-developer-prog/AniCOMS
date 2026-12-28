@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PosterArt } from './AnimeCard.jsx';
-import { searchAnime } from '../services/anilist.js';
+import { searchAnime, searchManga, mangaKindLabel } from '../services/anilist.js';
 import { searchWestern, westernShowPath } from '../services/tvmaze.js';
 import { fallbackAnime } from '../data/fallbackAnime.js';
 import { animeTitle, classNames, scoreLabel } from '../utils/format.js';
@@ -75,9 +75,10 @@ export default function CommandPalette() {
     }
     setSearching(true);
     const timer = setTimeout(async () => {
-      const [live, western] = await Promise.all([
+      const [live, western, manga] = await Promise.all([
         searchAnime(query, 5).catch(() => []),
         searchWestern(query).catch(() => []),
+        searchManga(query, 5).catch(() => []),
       ]);
       const animeFound = live.length
         ? live
@@ -87,6 +88,7 @@ export default function CommandPalette() {
       setResults([
         ...animeFound.slice(0, 5).map((anime) => ({ kind: 'anime', anime })),
         ...western.slice(0, 5).map((show) => ({ kind: 'western', show })),
+        ...manga.slice(0, 5).map((anime) => ({ kind: 'manga', anime })),
       ]);
       setHighlight(0);
       setSearching(false);
@@ -99,6 +101,7 @@ export default function CommandPalette() {
   const choose = (result) => {
     close();
     if (result.kind === 'western') navigate(westernShowPath(result.show));
+    else if (result.kind === 'manga') navigate(`/manga/${result.anime.id}`);
     else navigate(`/anime/${result.anime.id}`);
   };
 
@@ -148,7 +151,7 @@ export default function CommandPalette() {
           {results.length > 0 && (
             <ul aria-label="Anime results">
               {results.map((result, index) => {
-                const anime = result.kind === 'anime' ? result.anime : null;
+                const anime = result.kind !== 'western' ? result.anime : null;
                 const show = result.kind === 'western' ? result.show : null;
                 return (
                 <li key={anime ? `a-${anime.id}` : `w-${show.id}`}>
@@ -170,7 +173,7 @@ export default function CommandPalette() {
                       </span>
                       <span className="mt-0.5 block text-xs text-muted">
                         {anime
-                          ? [anime.seasonYear, anime.genres?.slice(0, 3).join(' · ')].filter(Boolean).join(' · ')
+                          ? [result.kind === 'manga' ? mangaKindLabel(anime) : 'Anime', anime.seasonYear || anime.startDate?.year, anime.genres?.slice(0, 3).join(' · ')].filter(Boolean).join(' · ')
                           : ['Western', show.year, show.genres?.slice(0, 3).join(' · ')].filter(Boolean).join(' · ')}
                       </span>
                     </span>

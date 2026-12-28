@@ -94,7 +94,7 @@ export default function AnimeCard({ anime, rank, className }) {
       )}
     >
       <Link
-        to={`/anime/${anime.id}`}
+        to={['MANGA','NOVEL','ONE_SHOT'].includes(anime.format) ? `/manga/${anime.id}` : `/anime/${anime.id}`}
         className="anime-card-poster block overflow-hidden rounded-2xl bg-card shadow-card ring-1 ring-white/5 transition duration-500 hover:-translate-y-2"
         aria-label={`View details for ${animeTitle(anime)}`}
       >
@@ -168,7 +168,7 @@ export default function AnimeCard({ anime, rank, className }) {
       <SaveButton anime={anime} className="absolute right-2 top-2 z-10" />
 
       <div className="px-0.5 pt-2.5">
-        <Link to={`/anime/${anime.id}`} className="block">
+        <Link to={['MANGA','NOVEL','ONE_SHOT'].includes(anime.format) ? `/manga/${anime.id}` : `/anime/${anime.id}`} className="block">
           <h3 className="line-clamp-2 min-h-[2.5em] text-[13.5px] font-semibold leading-snug transition group-hover:text-brand-blue sm:text-sm">
             {animeTitle(anime)}
           </h3>
