@@ -50,7 +50,7 @@ function SourceSection({ title, icon, sources, emptyText, illustration }) {
                   className="group flex items-center justify-center rounded-full bg-ink-2 p-1.5 ring-1 ring-white/[0.07] transition hover:ring-brand-blue/60" title={platform?.name || source.name || source.platformId} aria-label={`Watch on ${platform?.name || source.name || source.platformId}`}
                 >
                   {platform?.logo && (
-                    <img src={platform.logo} alt="" loading="lazy" className="h-11 w-11 rounded-full" />
+                    <img src={platform.logo} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-full object-cover" />
                   )}
                 </a>
               </li>
