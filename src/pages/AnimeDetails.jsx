@@ -38,30 +38,20 @@ function SourceSection({ title, icon, sources, emptyText, illustration }) {
         {title}
       </h2>
       {sources.length ? (
-        <ul className="mt-4 grid gap-3">
+        <ul className="mt-4 flex flex-wrap gap-2.5">
           {sources.map((source) => {
-            const platform = getPlatformById(source.platformId);
+            const platform = getPlatformById(source.platformId) || getPlatformById(String(source.name || source.platformId).toLowerCase().replace(/[^a-z0-9]+/g, '-'));
             return (
               <li key={`${source.platformId}-${source.url}`}>
                 <a
                   href={source.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group flex items-center gap-3.5 rounded-2xl bg-ink-2 p-3.5 ring-1 ring-white/[0.07] transition hover:ring-brand-blue/60"
+                  className="group flex items-center justify-center rounded-full bg-ink-2 p-1.5 ring-1 ring-white/[0.07] transition hover:ring-brand-blue/60" title={platform?.name || source.name || source.platformId} aria-label={`Watch on ${platform?.name || source.name || source.platformId}`}
                 >
                   {platform?.logo && (
-                    <img src={platform.logo} alt="" loading="lazy" className="h-11 w-11 rounded-xl" />
+                    <img src={platform.logo} alt="" loading="lazy" className="h-11 w-11 rounded-full" />
                   )}
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-bold">
-                      {platform?.name || source.name || source.platformId}
-                    </span>
-                    <span className="block text-xs text-emerald-300">
-                      <i className="fa-solid fa-badge-check mr-1" aria-hidden="true" />
-                      Verified link
-                    </span>
-                  </span>
-                  <i className="fa-solid fa-arrow-up-right-from-square ml-auto text-xs text-muted transition group-hover:text-brand-blue" aria-hidden="true" />
                 </a>
               </li>
             );

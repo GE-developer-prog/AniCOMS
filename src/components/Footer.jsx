@@ -70,7 +70,7 @@ export default function Footer() {
         <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-5 text-xs text-muted sm:px-6 lg:px-10">
           <p>© {new Date().getFullYear()} AniCOMS. Discover your next anime.</p>
           <p>
-            Developed &amp; designed by{' '}
+            Developed &amp; Designed by{' '}
             <a
               href="https://gedeveloper.netlify.app"
               target="_blank"

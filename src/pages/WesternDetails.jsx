@@ -273,9 +273,8 @@ export default function WesternDetails() {
                   <p className="text-[11px] font-black uppercase tracking-[0.24em] text-brand-blue">Where to watch legally</p>
                   <div className="mt-3 flex flex-wrap gap-2.5">
                     {providers.map((provider) => (
-                      <a key={provider.id} href={provider.url || '/platforms'} target="_blank" rel="noopener noreferrer" className="glass inline-flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-4 text-sm font-bold transition hover:border-brand-blue/60">
-                        {provider.logo && <img src={provider.logo} alt="" loading="lazy" className="h-8 w-8 rounded-full" />}
-                        {provider.name}
+                      <a key={provider.id} href={provider.url || '/platforms'} target="_blank" rel="noopener noreferrer" className="glass inline-flex items-center justify-center rounded-full p-1.5 transition hover:border-brand-blue/60" title={provider.name} aria-label={`Watch on ${provider.name}`}>
+                        {provider.logo && <img src={provider.logo} alt="" loading="lazy" className="h-11 w-11 rounded-full" />}
                       </a>
                     ))}
                   </div>
