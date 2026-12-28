@@ -305,6 +305,10 @@ export default function FloatingAI() {
         );
       }
 
+      if (has('cast', 'characters', 'voice actor', 'who voices', 'staff', 'director', 'author')) {
+        return reply('Every show page holds it: Characters in the Show, Cast — Voice Actors with real photos, and Staff (director, writer, author). Search the title, open its page, scroll down. Western/DC/Marvel, anime, manga, novel and manhwa all covered.', { actions: [{ label: 'Open Cast page', to: '/cast' }, { label: 'Explore titles', to: '/explore' }] });
+      }
+
       // Quiz / recommendations
       if (has('quiz', 'recommend me', 'what should i watch', 'suggest')) {
         const genre = ANIME_GENRES.find((g) => lower.includes(g.toLowerCase()));
@@ -434,6 +438,22 @@ export default function FloatingAI() {
           return sendAnimePicks(scored, `Anime with ${traits.join(' + ')}, matched against AniList genres and tags${pool.length ? '' : ' (offline catalogue right now)'}:`);
         }
         return reply(`I could not find anime matching ${traits.join(' + ')} right now. Try fewer traits, e.g. “sad romance anime”.`);
+      }
+
+      // Title info: release date, rating, status, episodes/chapters
+      const infoMatch = text.match(/(?:when (?:did|does|is)|release date|rating|score|info|about|status|episodes?|chapters?)\b.*?(?:of|for)?\s+(.+)$/i);
+      if (infoMatch && has('when', 'release', 'rating', 'score', 'info', 'about', 'status', 'episode', 'chapter') && isOnline) {
+        const query = infoMatch[1].replace(/[?.!]+$/, '').replace(/\s+(anime|manga|manhwa|novel|cartoon)s?$/i, '').trim();
+        if (query.length > 2) {
+          const [animeFound, westernFound, mangaFound] = await Promise.all([
+            searchAnime(query, 1).catch(() => []), searchWestern(query).catch(() => []), searchManga(query, 1).catch(() => []),
+          ]);
+          const lines = [];
+          if (animeFound[0]) { const a = animeFound[0]; lines.push(`${animeTitle(a)} (Anime): ${a.seasonYear || 'year TBA'}, rating ${a.averageScore ? (a.averageScore / 10).toFixed(1) : 'TBA'}/10, status ${a.status || 'TBA'}, ${a.episodes ? `${a.episodes} episodes` : 'episodes TBA'}, genres ${(a.genres || []).join(', ')}.`); }
+          if (westernFound[0]) { const s = westernFound[0]; lines.push(`${s.title} (Western): ${s.year || 'year TBA'}, rating ${s.rating || 'TBA'}/10, status ${s.status || 'TBA'}, genres ${(s.genres || []).join(', ')}.`); }
+          if (mangaFound[0]) { const m = mangaFound[0]; lines.push(`${animeTitle(m)} (${mangaKindLabel(m)}): ${m.startDate?.year || 'year TBA'}, rating ${m.averageScore ? (m.averageScore / 10).toFixed(1) : 'TBA'}/10, status ${m.status || 'TBA'}.`); }
+          if (lines.length) return reply(lines.join('\n\n'));
+        }
       }
 
       // Title search (live)
